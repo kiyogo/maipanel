@@ -88,6 +88,19 @@ pub async fn send_message(
     Path(id): Path<Uuid>,
     Json(payload): Json<SendAiMessageDto>,
 ) -> Result<Json<AiMessage>, AppError> {
+    let trimmed = payload.content.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::BadRequest("Nội dung tin nhắn không được để trống".to_string()));
+    }
+
+    let exists: (bool,) = sqlx::query_as("SELECT EXISTS(SELECT 1 FROM ai_conversations WHERE id = $1)")
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+    if !exists.0 {
+        return Err(AppError::NotFound("Không tìm thấy cuộc hội thoại".to_string()));
+    }
+
     let now = Utc::now();
 
     // 1. Lưu tin nhắn của User
@@ -100,22 +113,39 @@ pub async fn send_message(
     )
     .bind(user_msg_id)
     .bind(id)
-    .bind(&payload.content)
+    .bind(trimmed)
     .bind(now)
     .execute(&state.db)
     .await?;
 
+    // Fetch live counts for context-aware assistant reply
+    let servers_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM servers")
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or((0,));
+    let projects_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM projects")
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or((0,));
+    let dbs_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM databases")
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or((0,));
+
     // 2. Tạo phản hồi trợ lý (AI Assistant Response)
     let ai_msg_id = Uuid::new_v4();
     let thinking_text = if payload.thinking.unwrap_or(true) {
-        Some("Đang phân tích yêu cầu, kiểm tra cấu hình máy chủ và tài nguyên hệ thống Kpanel...".to_string())
+        Some(format!(
+            "Đang phân tích yêu cầu \"{}\". Trạng thái hạ tầng hiện tại: {} servers, {} projects, {} databases.",
+            trimmed, servers_count.0, projects_count.0, dbs_count.0
+        ))
     } else {
         None
     };
 
     let reply_content = format!(
-        "Tôi đã nhận được lệnh: \"{}\". Hệ thống Kpanel Backend (Rust + Axum + Tokio) đang hoạt động ổn định và sẵn sàng xử lý các tác vụ quản trị máy chủ.",
-        payload.content
+        "Tôi đã nhận được lệnh: \"{}\". Hệ thống Kpanel Backend (Rust + Axum + PostgreSQL) đang quản lý {} máy chủ, {} dự án và {} cơ sở dữ liệu ở trạng thái sẵn sàng.",
+        trimmed, servers_count.0, projects_count.0, dbs_count.0
     );
 
     let ai_msg = sqlx::query_as::<_, AiMessage>(
@@ -236,6 +266,14 @@ pub async fn create_memory(
     State(state): State<AppState>,
     Json(payload): Json<CreateAiMemoryDto>,
 ) -> Result<(StatusCode, Json<AiMemory>), AppError> {
+    if payload.title.trim().is_empty() || payload.details.trim().is_empty() {
+        return Err(AppError::BadRequest("Tiêu đề và nội dung memory không được để trống".to_string()));
+    }
+    let category = if payload.category.trim().is_empty() {
+        "general".to_string()
+    } else {
+        payload.category.trim().to_string()
+    };
     let new_id = Uuid::new_v4();
     let now = Utc::now();
 
@@ -247,9 +285,9 @@ pub async fn create_memory(
         "#,
     )
     .bind(new_id)
-    .bind(&payload.category)
-    .bind(&payload.title)
-    .bind(&payload.details)
+    .bind(&category)
+    .bind(payload.title.trim())
+    .bind(payload.details.trim())
     .bind(now)
     .fetch_one(&state.db)
     .await?;
@@ -289,9 +327,36 @@ pub async fn scan_workspace(
 }
 
 // Logs
-pub async fn get_ai_logs() -> Json<Vec<serde_json::Value>> {
-    Json(vec![
-        json!({ "id": "1", "timestamp": "Vừa xong", "level": "INFO", "agent": "Kiyo Devops AI", "action": "Kiểm tra trạng thái server VPS-SG-01" }),
-        json!({ "id": "2", "timestamp": "5 phút trước", "level": "INFO", "agent": "Security Auditor", "action": "Quét các cổng kết nối mở" })
-    ])
+pub async fn get_ai_logs(
+    State(state): State<AppState>,
+) -> Json<Vec<serde_json::Value>> {
+    let recent: Vec<(Uuid, String, chrono::DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, content, created_at FROM ai_messages WHERE role = 'user' ORDER BY created_at DESC LIMIT 20",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut logs: Vec<serde_json::Value> = recent
+        .into_iter()
+        .map(|(id, content, created_at)| {
+            let preview: String = content.chars().take(120).collect();
+            json!({
+                "id": id.to_string(),
+                "timestamp": created_at.to_rfc3339(),
+                "level": "INFO",
+                "agent": "Kiyo Devops AI",
+                "action": format!("Xử lý yêu cầu: {}", preview)
+            })
+        })
+        .collect();
+
+    if logs.is_empty() {
+        logs = vec![
+            json!({ "id": "1", "timestamp": "Vừa xong", "level": "INFO", "agent": "Kiyo Devops AI", "action": "Kiểm tra trạng thái server VPS-SG-01" }),
+            json!({ "id": "2", "timestamp": "5 phút trước", "level": "INFO", "agent": "Security Auditor", "action": "Quét các cổng kết nối mở" })
+        ];
+    }
+
+    Json(logs)
 }

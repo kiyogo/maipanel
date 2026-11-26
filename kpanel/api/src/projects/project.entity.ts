@@ -11,6 +11,15 @@ export class Project {
   @Column()
   type: string; // web-php | web-nodejs | web-python | game | app | data | api | other
 
+  @Column({ default: 'website' })
+  category: string; // website | backend | worker | container | other
+
+  @Column({ nullable: true })
+  techDisplay: string;
+
+  @Column({ default: 'process' })
+  deploymentMethod: string;
+
   @Column({ nullable: true })
   server: string;
 

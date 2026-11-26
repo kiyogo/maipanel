@@ -39,6 +39,7 @@ import Dashboard from './pages/Dashboard';
 import Servers from './pages/Servers';
 import Projects from './pages/Projects';
 import Database from './pages/Database';
+import DatabaseManagerPage from './pages/DatabaseManagerPage';
 import Security from './pages/Security';
 import Files from './pages/Files';
 import Logs from './pages/Logs';
@@ -395,7 +396,7 @@ const AppLayout: React.FC = () => {
         <Content
           className="kiyovn-main-content kpanel-main-content"
           style={{
-            padding: location.pathname.startsWith('/files') ? 0 : '15px',
+            padding: (location.pathname.startsWith('/files') || location.pathname.includes('/manager')) ? 0 : '15px',
             background: 'var(--color-bg, #FDFDFD)',
             display: 'flex',
             flexDirection: 'column',
@@ -413,6 +414,7 @@ const AppLayout: React.FC = () => {
               <Route path="/projects/:category/:id" element={<Projects />} />
               <Route path="/database" element={<Database />} />
               <Route path="/database/:type" element={<Database />} />
+              <Route path="/database/:id/manager" element={<DatabaseManagerPage />} />
               <Route path="/security" element={<Security />} />
               <Route path="/files" element={<Files />} />
               <Route path="/servers" element={<Servers />} />

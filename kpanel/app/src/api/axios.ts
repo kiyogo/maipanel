@@ -20,7 +20,10 @@ api.interceptors.response.use(
     if (err.response?.status === 401) {
       localStorage.removeItem('kpanel_token');
       localStorage.removeItem('kpanel_user');
-      window.location.href = '/login';
+      const reqUrl: string = err.config?.url ?? '';
+      if (window.location.pathname !== '/login' && !reqUrl.includes('/auth/login')) {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(err);
   },

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Row, Col, Card, Typography, Switch, Table, Badge, Tag, Button, Space, Alert, Tabs, Input, Progress, Tooltip, Modal, Form, Select, message, Popconfirm, List, Avatar, Statistic } from '../custom-ui';
 import { SafetyOutlined, LockOutlined, FireOutlined, SecurityScanOutlined, PlusOutlined, DeleteOutlined, EditOutlined, EyeOutlined, HistoryOutlined, SearchOutlined, DownloadOutlined, WarningOutlined, CheckCircleOutlined, CloseCircleOutlined, GlobalOutlined, FileProtectOutlined, BugOutlined, ExperimentOutlined } from '@ant-design/icons';
 import { KTable } from '../components/KTable';
 import { useLanguage } from '../context/LanguageContext';
+import { securityApi } from '../api/endpoints';
 
 const { Title, Text } = Typography;
 
@@ -43,50 +44,179 @@ const Security: React.FC = () => {
     { key: '5', user: 'system', action: 'Backup', target: 'Database: kpanel_prod', date: '2026-06-16 02:00', ip: '127.0.0.1' },
   ]);
   const [fwOpen, setFwOpen] = useState(false);
+  const [editingFw, setEditingFw] = useState<FirewallRule | null>(null);
   const [sslOpen, setSslOpen] = useState(false);
   const [ipOpen, setIpOpen] = useState(false);
-  const [wafEnabled, setWafEnabled] = useState(true);
-  const [ddosEnabled, setDdosEnabled] = useState(true);
-  const [fail2banEnabled, setFail2banEnabled] = useState(true);
+  const [featureFlags, setFeatureFlags] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem('kpanel_security_toggles');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return { ufw: true, waf: true, ddos: true, f2b: true, ssl: true, '2fa': false, cb: false };
+  });
+  const toggleFlag = (k: string, val: boolean) => {
+    setFeatureFlags(prev => {
+      const next = { ...prev, [k]: val };
+      try { localStorage.setItem('kpanel_security_toggles', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
   const [malwareScanOpen, setMalwareScanOpen] = useState(false);
   const [vulnScanOpen, setVulnScanOpen] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
+  const scanTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [deleteConfirmKey, setDeleteConfirmKey] = useState<string | null>(null);
   const [fwForm] = Form.useForm();
   const [sslForm] = Form.useForm();
   const [ipForm] = Form.useForm();
 
+  useEffect(() => {
+    return () => {
+      if (scanTimerRef.current) clearInterval(scanTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    securityApi.getFirewallRules().then(res => {
+      if (res?.data && Array.isArray(res.data)) {
+        setFirewall(res.data.map((r: any) => ({
+          key: r.id || String(r.port),
+          port: Number(r.port),
+          protocol: r.protocol || 'TCP',
+          action: (r.action || 'allow').toLowerCase(),
+          source: r.source || '0.0.0.0/0',
+          desc: r.description || ''
+        })));
+      }
+    }).catch(() => {});
+
+    securityApi.getSslCerts().then(res => {
+      if (res?.data && Array.isArray(res.data)) {
+        setSslCerts(res.data.map((c: any) => ({
+          key: c.id,
+          domain: c.domain,
+          expires: c.expiresAt || '2026-12-31',
+          status: c.status || 'valid',
+          type: c.issuer || "Let's Encrypt"
+        })));
+      }
+    }).catch(() => {});
+  }, []);
+
   const handleAddFw = () => {
-    fwForm.validateFields().then(v => {
-      const newRule: FirewallRule = { key: String(Date.now()), ...v };
-      setFirewall([...firewall, newRule]);
-      message.success(t('security.msgSuccessAddFw'));
-      fwForm.resetFields(); setFwOpen(false);
+    fwForm.validateFields().then(async v => {
+      try {
+        const payload: any = {
+          ...(editingFw ? { id: editingFw.key } : {}),
+          port: Number(v.port),
+          protocol: v.protocol,
+          action: (v.action || 'allow').toUpperCase(),
+          source: v.source || '0.0.0.0/0',
+          description: v.desc || ''
+        };
+        const res = await securityApi.addFirewallRule(payload);
+        const saved = res.data;
+        const nextRule: FirewallRule = {
+          key: saved?.id || editingFw?.key || String(Date.now()),
+          port: Number(v.port),
+          protocol: v.protocol,
+          action: (v.action || 'allow').toLowerCase(),
+          source: v.source || '0.0.0.0/0',
+          desc: v.desc || ''
+        };
+        if (editingFw) {
+          setFirewall(prev => prev.map(r => r.key === editingFw.key ? nextRule : r));
+          message.success(t('projects.msgUpdated'));
+        } else {
+          setFirewall(prev => [...prev, nextRule]);
+          message.success(t('security.msgSuccessAddFw'));
+        }
+        fwForm.resetFields();
+        setEditingFw(null);
+        setFwOpen(false);
+      } catch {
+        message.error('Lỗi khi thêm quy tắc tường lửa');
+      }
     });
   };
 
-  const handleDeleteFw = (key: string) => setFirewall(firewall.filter(r => r.key !== key));
+  const handleDeleteFw = async (key: string) => {
+    try {
+      await securityApi.deleteFirewallRule(key);
+      setFirewall(prev => prev.filter(r => r.key !== key));
+      message.success(t('common.deleted'));
+    } catch {
+      message.error('Lỗi khi xóa quy tắc tường lửa');
+    }
+  };
 
-  const handleRenewSsl = (cert: SslCert) => {
+  const handleAddSsl = () => {
+    sslForm.validateFields().then(async v => {
+      try {
+        const issuerLabel = v.type === 'custom' ? 'Custom' : "Let's Encrypt";
+        const res = await securityApi.addSslCert({
+          domain: v.domain,
+          issuer: issuerLabel,
+          expiresAt: '2027-11-18',
+          status: 'valid',
+          autoRenew: true,
+        });
+        const created = res.data;
+        setSslCerts(prev => [...prev, {
+          key: created?.id || String(Date.now()),
+          domain: created?.domain || v.domain,
+          expires: created?.expiresAt || '2027-11-18',
+          status: created?.status || 'valid',
+          type: created?.issuer || issuerLabel,
+        }]);
+        message.success(t('security.msgSuccessAddSsl'));
+        sslForm.resetFields();
+        setSslOpen(false);
+      } catch {
+        message.error('Lỗi khi thêm chứng chỉ SSL');
+      }
+    });
+  };
+
+  const handleRenewSsl = async (cert: SslCert) => {
     message.loading({ content: t('security.msgLoadingSsl').replace('{domain}', cert.domain), key: 'ssl_renew' });
-    setTimeout(() => {
-      setSslCerts(sslCerts.map(c => c.key === cert.key ? { ...c, status: 'valid', expires: '2026-12-17' } : c));
+    try {
+      const nextExpires = '2027-12-17';
+      await securityApi.addSslCert({
+        id: cert.key,
+        domain: cert.domain,
+        issuer: cert.type,
+        expiresAt: nextExpires,
+        status: 'valid',
+        autoRenew: true,
+      });
+      setSslCerts(prev => prev.map(c => c.key === cert.key ? { ...c, status: 'valid', expires: nextExpires } : c));
       message.success({ content: t('security.msgSuccessSsl').replace('{domain}', cert.domain), key: 'ssl_renew', duration: 2 });
-    }, 2000);
+    } catch {
+      message.error({ content: 'Lỗi khi gia hạn chứng chỉ SSL', key: 'ssl_renew' });
+    }
+  };
+
+  const stopScanTimer = () => {
+    if (scanTimerRef.current) {
+      clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
   };
 
   const handleRunScan = (type: 'malware' | 'vuln') => {
+    stopScanTimer();
     const setOpen = type === 'malware' ? setMalwareScanOpen : setVulnScanOpen;
     setOpen(true);
     setScanProgress(0);
-    const interval = setInterval(() => {
+    scanTimerRef.current = setInterval(() => {
       setScanProgress(p => {
         if (p >= 100) {
-          clearInterval(interval);
+          stopScanTimer();
           message.success(t('security.msgScanComplete').replace('{type}', type === 'malware' ? t('security.msgScanMalware') : t('security.msgScanVuln')));
           return 100;
         }
-        return p + Math.floor(Math.random() * 15 + 5);
+        return Math.min(100, p + Math.floor(Math.random() * 15 + 5));
       });
     }, 500);
   };
@@ -98,10 +228,10 @@ const Security: React.FC = () => {
     { title: t('security.colSource'), dataIndex: 'source', key: 'source', render: (v: string) => <span style={{ fontFamily: 'monospace', background: '#f5f5f5', padding: '2px 4px', borderRadius: 4 }}>{v}</span> },
     { title: t('security.colDesc'), dataIndex: 'desc', key: 'desc' },
     {
-      title: t('security.colActions'), key: 'actions',
+      title: t('security.colActions'), key: 'actions', width: 120, align: 'right',
       render: (_: any, r: FirewallRule) => (
-        <Space>
-          <Tooltip title={t('security.tooltipEdit')}><Button size="small" icon={<EditOutlined />} /></Tooltip>
+        <Space style={{ justifyContent: 'flex-end', width: '100%' }}>
+          <Tooltip title={t('security.tooltipEdit')}><Button size="small" icon={<EditOutlined />} onClick={() => { setEditingFw(r); fwForm.setFieldsValue({ port: r.port, protocol: r.protocol, action: r.action, source: r.source, desc: r.desc }); setFwOpen(true); }} /></Tooltip>
           <Tooltip title={t('security.tooltipDelete')} open={deleteConfirmKey === r.key ? false : undefined}>
             <Popconfirm 
               title={t('security.confirmDelete')} 
@@ -133,9 +263,9 @@ const Security: React.FC = () => {
     { title: t('security.colDesc'), dataIndex: 'desc', key: 'desc' },
     { title: t('security.colDate'), dataIndex: 'date', key: 'date' },
     {
-      title: t('security.colActions'), key: 'actions',
+      title: t('security.colActions'), key: 'actions', width: 100, align: 'right',
       render: (_: any, r: IpRule) => (
-        <Space>
+        <Space style={{ justifyContent: 'flex-end', width: '100%' }}>
           <Tooltip title={t('security.tooltipDelete')} open={deleteConfirmKey === `ip-${r.key}` ? false : undefined}>
             <Popconfirm 
               title={t('security.confirmDelete')} 
@@ -161,13 +291,13 @@ const Security: React.FC = () => {
   ];
 
   const toggleFeatures = [
-    { label: t('security.firewallRules') + ' (UFW)', icon: <FireOutlined />, enabled: true, key: 'ufw' },
-    { label: t('security.tabWaf') + ' (Web App Firewall)', icon: <SafetyOutlined />, enabled: wafEnabled, onChange: setWafEnabled, key: 'waf' },
-    { label: t('security.tabDdos') + ' Protection', icon: <WarningOutlined />, enabled: ddosEnabled, onChange: setDdosEnabled, key: 'ddos' },
-    { label: t('security.tabFail2ban'), icon: <LockOutlined />, enabled: fail2banEnabled, onChange: setFail2banEnabled, key: 'f2b' },
-    { label: t('security.autoSsl'), icon: <SafetyOutlined />, enabled: true, key: 'ssl' },
-    { label: t('security.tab2fa'), icon: <LockOutlined />, enabled: false, key: '2fa' },
-    { label: t('security.countryBlock'), icon: <GlobalOutlined />, enabled: false, key: 'cb' },
+    { label: t('security.firewallRules') + ' (UFW)', icon: <FireOutlined />, enabled: !!featureFlags.ufw, onChange: (v: boolean) => toggleFlag('ufw', v), key: 'ufw' },
+    { label: t('security.tabWaf') + ' (Web App Firewall)', icon: <SafetyOutlined />, enabled: !!featureFlags.waf, onChange: (v: boolean) => toggleFlag('waf', v), key: 'waf' },
+    { label: t('security.tabDdos') + ' Protection', icon: <WarningOutlined />, enabled: !!featureFlags.ddos, onChange: (v: boolean) => toggleFlag('ddos', v), key: 'ddos' },
+    { label: t('security.tabFail2ban'), icon: <LockOutlined />, enabled: !!featureFlags.f2b, onChange: (v: boolean) => toggleFlag('f2b', v), key: 'f2b' },
+    { label: t('security.autoSsl'), icon: <SafetyOutlined />, enabled: !!featureFlags.ssl, onChange: (v: boolean) => toggleFlag('ssl', v), key: 'ssl' },
+    { label: t('security.tab2fa'), icon: <LockOutlined />, enabled: !!featureFlags['2fa'], onChange: (v: boolean) => toggleFlag('2fa', v), key: '2fa' },
+    { label: t('security.countryBlock'), icon: <GlobalOutlined />, enabled: !!featureFlags.cb, onChange: (v: boolean) => toggleFlag('cb', v), key: 'cb' },
   ];
 
   return (
@@ -197,7 +327,7 @@ const Security: React.FC = () => {
               <Col xs={24} md={16}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
                   <Text strong>{t('security.firewallRules')}</Text>
-                  <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => setFwOpen(true)}>{t('security.addFwRule')}</Button>
+                  <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => { setEditingFw(null); fwForm.resetFields(); setFwOpen(true); }}>{t('security.addFwRule')}</Button>
                 </div>
                 <KTable viewKeyPrefix="firewall" dataSource={firewall} columns={fwColumns} pagination={false} size="small" locale={{ emptyText: t('security.emptyText') }} />
               </Col>
@@ -368,7 +498,7 @@ const Security: React.FC = () => {
         },
       ]} />
 
-      <Modal title={t('security.modalAddFw')} open={fwOpen} onOk={handleAddFw} onCancel={() => setFwOpen(false)} okText={t('security.btnSave')} cancelText={t('security.btnCancel')}>
+      <Modal title={editingFw ? t('security.tooltipEdit') : t('security.modalAddFw')} open={fwOpen} onOk={handleAddFw} onCancel={() => { setFwOpen(false); setEditingFw(null); }} okText={t('security.btnSave')} cancelText={t('security.btnCancel')}>
         <Form form={fwForm} layout="vertical">
           <Form.Item name="port" label={t('security.fieldPort')} rules={[{ required: true, message: t('security.validationPort') }]}><Input placeholder="80" type="number" /></Form.Item>
           <Form.Item name="protocol" label={t('security.colProtocol')} rules={[{ required: true }]}><Select options={[{ label: 'TCP', value: 'TCP' }, { label: 'UDP', value: 'UDP' }, { label: 'BOTH', value: 'BOTH' }]} /></Form.Item>
@@ -382,7 +512,7 @@ const Security: React.FC = () => {
         <Form form={sslForm} layout="vertical">
           <Form.Item name="domain" label="Domain" rules={[{ required: true, message: t('security.validationDomain') }]}><Input placeholder="example.com" /></Form.Item>
           <Form.Item name="type" label={t('security.colType')}><Select options={[{ label: "Let's Encrypt", value: 'letsencrypt' }, { label: 'Custom', value: 'custom' }]} /></Form.Item>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => { sslForm.validateFields().then(v => { setSslCerts([...sslCerts, { key: String(Date.now()), domain: v.domain, expires: '2026-12-17', status: 'valid', type: v.type || "Let's Encrypt" }]); message.success(t('security.msgSuccessAddSsl')); setSslOpen(false); }); }}>{t('security.btnSave')}</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleAddSsl}>{t('security.btnSave')}</Button>
         </Form>
       </Modal>
 
@@ -391,11 +521,11 @@ const Security: React.FC = () => {
           <Form.Item name="ip" label="IP / CIDR" rules={[{ required: true }]}><Input placeholder="192.168.1.0/24" /></Form.Item>
           <Form.Item name="action" label={t('security.colAction')}><Select options={[{ label: t('security.actionAllow'), value: 'allow' }, { label: t('security.actionDeny'), value: 'deny' }]} /></Form.Item>
           <Form.Item name="desc" label={t('security.colDesc')}><Input placeholder="Office VPN" /></Form.Item>
-          <Button type="primary" onClick={() => { ipForm.validateFields().then(v => { setIpRules([...ipRules, { key: String(Date.now()), ...v, date: new Date().toISOString().split('T')[0] }]); message.success(t('security.msgSuccessAddIp')); setIpOpen(false); }); }}>{t('security.btnSave')}</Button>
+          <Button type="primary" onClick={() => { ipForm.validateFields().then(v => { setIpRules([...ipRules, { key: String(Date.now()), ...v, date: new Date().toISOString().split('T')[0] }]); message.success(t('security.msgSuccessAddIp')); ipForm.resetFields(); setIpOpen(false); }); }}>{t('security.btnSave')}</Button>
         </Form>
       </Modal>
 
-      <Modal title={t('security.modalScanning')} open={malwareScanOpen || vulnScanOpen} onCancel={() => { setMalwareScanOpen(false); setVulnScanOpen(false); }} footer={null}>
+      <Modal title={t('security.modalScanning')} open={malwareScanOpen || vulnScanOpen} onCancel={() => { stopScanTimer(); setMalwareScanOpen(false); setVulnScanOpen(false); }} footer={null}>
         <Progress percent={scanProgress} status={scanProgress >= 100 ? 'success' : 'active'} />
         <Text style={{ display: 'block', marginTop: 12, color: '#757575' }}>
           {scanProgress < 100 ? t('security.scanningStatus').replace('{progress}', String(scanProgress)) : t('security.scanCompleteStatus')}

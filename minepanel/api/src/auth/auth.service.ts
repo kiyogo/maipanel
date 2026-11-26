@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { UsersService } from '../users/users.service';
+import { UpdateProfileDto } from '../users/user.dto';
 
 @Injectable()
 export class AuthService {
@@ -36,8 +37,10 @@ export class AuthService {
   }
 
   async getProfile(userId: string) {
-    const user = await this.usersService.findOne(userId);
-    const { password: _, ...result } = user;
-    return result;
+    return this.usersService.findOne(userId);
+  }
+
+  async updateProfile(userId: string, dto: UpdateProfileDto) {
+    return this.usersService.updateProfile(userId, dto);
   }
 }

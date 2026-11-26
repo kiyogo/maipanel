@@ -35,8 +35,11 @@ export function KTable<T extends object>({
     }
   }, [pagination]);
 
-  // Click outside to deselect
+  // Click outside to deselect (only active when rows are actually selected)
+  const hasSelectedRows = Boolean(rest.rowSelection?.selectedRowKeys && rest.rowSelection.selectedRowKeys.length > 0);
   useEffect(() => {
+    if (!hasSelectedRows) return;
+
     const handleGlobalClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (!target) return;
@@ -63,20 +66,20 @@ export function KTable<T extends object>({
       }
 
       // Trigger deselection if rowSelection is active
-      if (rest.rowSelection && rest.rowSelection.onChange) {
+      if (rest.rowSelection && rest.rowSelection.onChange && rest.rowSelection.selectedRowKeys?.length) {
         rest.rowSelection.onChange([], [], { type: 'all' });
       }
     };
 
     window.addEventListener('mousedown', handleGlobalClick);
     return () => window.removeEventListener('mousedown', handleGlobalClick);
-  }, [rest.rowSelection]);
+  }, [hasSelectedRows, rest.rowSelection]);
 
   const mergedPagination = pagination === false ? false : {
     ...(typeof pagination === 'object' ? pagination : {}),
     current: currentPage,
     pageSize: pageSize,
-    total: typeof pagination === 'object' && pagination.total !== undefined ? pagination.total : (dataSource?.length || 0),
+    total: dataSource?.length || 0,
     onChange: (page: number, size: number) => {
       React.startTransition(() => {
         setCurrentPage(page);
@@ -111,7 +114,7 @@ export function KTable<T extends object>({
   };
 
   return (
-    <div ref={containerRef} className="ktable-wrapper">
+    <div ref={containerRef}>
       <Card styles={{ body: { padding: 0 } }} className="transparent-table-card">
         <Table<T>
           {...rest}
@@ -123,3 +126,4 @@ export function KTable<T extends object>({
     </div>
   );
 }
+

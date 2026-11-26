@@ -14,41 +14,37 @@ export class SeedService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap() {
     await this.seedUsers();
-    await this.seedLogs();
+    await this.seedSystemLog();
   }
 
   private async seedUsers() {
     const count = await this.userRepo.count();
     if (count > 0) return;
 
-    const hash = await bcrypt.hash('admin123', 10);
+    const email = process.env.ADMIN_EMAIL || 'admin@minepanel.com';
+    const password = process.env.ADMIN_PASSWORD || 'admin123';
+    const hash = await bcrypt.hash(password, 10);
     const admin = this.userRepo.create({
       name: 'Administrator',
-      email: 'admin@minepanel.com',
+      email,
       password: hash,
       role: 'Administrator',
       isActive: true,
     });
     await this.userRepo.save(admin);
-    console.log('🌱 [SeedService] Seeded default administrator user: admin@minepanel.com / admin123');
+    console.log(`🌱 [SeedService] Seeded administrator user: ${email}`);
   }
 
-  private async seedLogs() {
+  private async seedSystemLog() {
     const count = await this.logRepo.count();
     if (count > 0) return;
 
-    const logs = [
-      { level: 'INFO' as const, service: 'minecraft', message: 'Máy chủ Minecraft Paper 1.20.4 đã khởi động thành công' },
-      { level: 'INFO' as const, service: 'rcon', message: 'Kết nối RCON đã được thiết lập thành công' },
-      { level: 'INFO' as const, service: 'system', message: 'Sao lưu tự động thế giới world_nether hoàn tất' },
-      { level: 'WARNING' as const, service: 'minecraft', message: 'Cảnh báo TPS giảm dưới 18.5 trong 30 giây' },
-      { level: 'INFO' as const, service: 'plugin', message: 'Plugin EssentialsX v2.20.1 đã được tải thành công' },
-    ];
-
-    for (const l of logs) {
-      await this.logRepo.save(this.logRepo.create(l));
-    }
-    console.log('🌱 [SeedService] Seeded initial logs data.');
+    await this.logRepo.save(
+      this.logRepo.create({
+        level: 'INFO',
+        service: 'system',
+        message: 'Hệ thống quản trị Minepanel đã khởi tạo cơ sở dữ liệu thành công',
+      }),
+    );
   }
 }
-

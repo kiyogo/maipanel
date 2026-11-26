@@ -4,6 +4,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[serde(rename_all = "camelCase")]
 pub struct User {
     pub id: Uuid,
     pub email: String,
@@ -24,6 +25,7 @@ pub struct LoginDto {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UserDto {
     pub id: Uuid,
     pub email: String,
@@ -38,6 +40,7 @@ pub struct LoginResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateUserDto {
     pub email: String,
     pub name: String,
@@ -46,10 +49,12 @@ pub struct CreateUserDto {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateUserDto {
     pub email: Option<String>,
     pub name: Option<String>,
     pub password: Option<String>,
     pub role: Option<String>,
+    #[serde(alias = "is_active")]
     pub is_active: Option<bool>,
 }

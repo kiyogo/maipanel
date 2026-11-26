@@ -4,6 +4,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[serde(rename_all = "camelCase")]
 pub struct AiConversation {
     pub id: Uuid,
     pub title: String,
@@ -12,6 +13,7 @@ pub struct AiConversation {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[serde(rename_all = "camelCase")]
 pub struct AiMessage {
     pub id: Uuid,
     pub conversation_id: Uuid,
@@ -24,6 +26,7 @@ pub struct AiMessage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[serde(rename_all = "camelCase")]
 pub struct AiMemory {
     pub id: Uuid,
     pub category: String,
@@ -33,6 +36,7 @@ pub struct AiMemory {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[serde(rename_all = "camelCase")]
 pub struct AiTask {
     pub id: Uuid,
     pub title: String,
@@ -42,6 +46,7 @@ pub struct AiTask {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[serde(rename_all = "camelCase")]
 pub struct AiAgent {
     pub id: Uuid,
     pub name: String,

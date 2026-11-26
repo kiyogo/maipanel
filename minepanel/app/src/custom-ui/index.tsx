@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { EyeOutlined, EyeInvisibleOutlined, CloseCircleFilled, CheckCircleFilled, InfoCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
 import './theme.css';
 
-// Global trigger tracker for origin-based animations
+// Global trigger tracker for origin-based animations (zero synchronous reflow on click)
 if (typeof window !== 'undefined') {
   const handlePointer = (e: MouseEvent | TouchEvent) => {
     const clientX = 'touches' in e ? e.touches[0]?.clientX : (e as MouseEvent).clientX;
@@ -16,28 +16,22 @@ if (typeof window !== 'undefined') {
     const target = e.target as HTMLElement | null;
     if (target) {
       const triggerEl = target.closest('button, a, [role="button"], .ant-btn, .win11-cmd-btn, .k-action-btn, tr, td, .ant-table-row, .ant-select, .ant-dropdown, .ant-menu-item');
-      if (triggerEl) {
-        (window as any).__lastTriggerRect = triggerEl.getBoundingClientRect();
-      } else {
-        (window as any).__lastTriggerRect = target.getBoundingClientRect();
-      }
+      (window as any).__lastTriggerEl = triggerEl || target;
+      (window as any).__lastTriggerRect = null;
     }
   };
 
-  window.addEventListener('mousedown', handlePointer as any, true);
-  window.addEventListener('touchstart', handlePointer as any, true);
+  window.addEventListener('mousedown', handlePointer as any, { capture: true, passive: true });
+  window.addEventListener('touchstart', handlePointer as any, { capture: true, passive: true });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       const active = document.activeElement as HTMLElement | null;
       if (active) {
-        (window as any).__lastTriggerRect = active.getBoundingClientRect();
-        (window as any).__lastClickPos = {
-          x: (window as any).__lastTriggerRect.left + (window as any).__lastTriggerRect.width / 2,
-          y: (window as any).__lastTriggerRect.top + (window as any).__lastTriggerRect.height / 2,
-        };
+        (window as any).__lastTriggerEl = active;
+        (window as any).__lastTriggerRect = null;
       }
     }
-  }, true);
+  }, { capture: true, passive: true });
 }
 
 export function useOverlayAnimation(open: boolean, durationMs = 200) {
@@ -87,7 +81,8 @@ export function useOverlayAnimation(open: boolean, durationMs = 200) {
         let triggerX = window.innerWidth / 2;
         let triggerY = window.innerHeight / 2;
 
-        const lastRect = (window as any).__lastTriggerRect;
+        const lastEl = (window as any).__lastTriggerEl as HTMLElement | null;
+        const lastRect = (window as any).__lastTriggerRect || (lastEl && lastEl.isConnected ? lastEl.getBoundingClientRect() : null);
         const lastPos = (window as any).__lastClickPos;
 
         if (lastRect) {
@@ -240,6 +235,9 @@ interface SpaceProps {
   direction?: 'horizontal' | 'vertical';
   size?: number | 'small' | 'middle' | 'large';
   align?: 'start' | 'end' | 'center' | 'baseline';
+  wrap?: boolean;
+  flexWrap?: string;
+  onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
   style?: React.CSSProperties;
   className?: string;
 }
@@ -283,6 +281,7 @@ interface TypographyTextProps {
   children?: React.ReactNode;
   type?: 'secondary' | 'success' | 'warning' | 'danger';
   strong?: boolean;
+  code?: boolean;
   style?: React.CSSProperties;
   className?: string;
 }
@@ -334,14 +333,17 @@ Typography.Paragraph = ({ children, style, className }) => {
 // ==========================================
 // 6. Menu
 // ==========================================
-interface MenuItem {
-  key: string;
+export interface MenuItem {
+  key?: string;
+  type?: string;
   icon?: React.ReactNode;
-  label: React.ReactNode;
+  label?: React.ReactNode;
   danger?: boolean;
+  disabled?: boolean;
+  onClick?: (info: { key: string; domEvent: React.MouseEvent }) => void;
 }
 
-interface MenuProps {
+export interface MenuProps {
   items?: MenuItem[];
   selectedKeys?: string[];
   mode?: 'vertical' | 'horizontal' | 'inline';
@@ -361,9 +363,10 @@ export const Menu: React.FC<MenuProps> = ({ items = [], selectedKeys = [], mode 
         ...style,
       }}
     >
-      {items.map((item) => {
+      {items.map((item, idx) => {
         if (!item) return null;
-        const isSelected = selectedKeys.includes(item.key);
+        if (item.type === 'divider') return <li key={item.key || idx} style={{ height: 1, background: 'var(--antd-border)', margin: '4px 0' }} />;
+        const isSelected = item.key ? selectedKeys.includes(item.key) : false;
 
         let linkTo: string | undefined;
         let linkHref: string | undefined;
@@ -380,8 +383,13 @@ export const Menu: React.FC<MenuProps> = ({ items = [], selectedKeys = [], mode 
           }
         }
 
-        const handleItemClick = () => {
-          onClick && onClick({ key: item.key });
+        const handleItemClick = (e: React.MouseEvent) => {
+          if (item.disabled) {
+            e.stopPropagation();
+            return;
+          }
+          item.onClick && item.onClick({ key: item.key || '', domEvent: e });
+          onClick && onClick({ key: item.key || '' });
         };
 
         const innerContent = (
@@ -400,7 +408,8 @@ export const Menu: React.FC<MenuProps> = ({ items = [], selectedKeys = [], mode 
         const itemStyle: React.CSSProperties = {
           display: 'flex',
           alignItems: 'center',
-          cursor: 'pointer',
+          cursor: item.disabled ? 'not-allowed' : 'pointer',
+          opacity: item.disabled ? 0.45 : 1,
           borderRadius: compact ? 4 : 8,
           margin: compact ? '1px 4px' : '3px 8px',
           color: isSelected ? 'var(--color-accent, #009688)' : 'var(--antd-text)',
@@ -483,7 +492,7 @@ export const Avatar: React.FC<{ size?: number | 'small' | 'large' | 'default'; i
 // ==========================================
 // 8. Dropdown
 // ==========================================
-export const Dropdown: React.FC<{ menu?: MenuProps; placement?: string; children: React.ReactNode; trigger?: ('click' | 'hover')[]; open?: boolean }> = ({ menu, children, open: openProp }) => {
+export const Dropdown: React.FC<{ menu?: MenuProps; placement?: string; children: React.ReactNode; trigger?: ('click' | 'hover')[]; open?: boolean; disabled?: boolean }> = ({ menu, children, open: openProp, disabled }) => {
   const [open, setOpen] = useState(false);
   const [computedPlacement, setComputedPlacement] = useState<'bottom' | 'top'>('bottom');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -493,6 +502,7 @@ export const Dropdown: React.FC<{ menu?: MenuProps; placement?: string; children
   const { shouldRender, animClass, overlayRef, closeImmediately: closeDropdownImmediately } = useOverlayAnimation(isDropdownOpen, 140);
 
   useEffect(() => {
+    if (!isDropdownOpen) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -500,7 +510,7 @@ export const Dropdown: React.FC<{ menu?: MenuProps; placement?: string; children
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+  }, [isDropdownOpen]);
 
   useEffect(() => {
     if (isDropdownOpen && containerRef.current) {
@@ -516,7 +526,7 @@ export const Dropdown: React.FC<{ menu?: MenuProps; placement?: string; children
 
   return (
     <div ref={containerRef} style={{ position: 'relative', display: 'inline-block' }}>
-      <div onClick={() => !isControlled && setOpen(!open)} style={{ cursor: 'pointer' }}>
+      <div onClick={() => !disabled && !isControlled && setOpen(!open)} style={{ cursor: disabled ? 'not-allowed' : 'pointer' }}>
         {children}
       </div>
       {shouldRender && menu && (
@@ -737,7 +747,7 @@ export const Badge: React.FC<{ status?: 'success' | 'processing' | 'default' | '
 // ==========================================
 // 13. Tag
 // ==========================================
-export const Tag: React.FC<{ color?: string; style?: React.CSSProperties; children?: React.ReactNode; closable?: boolean; onClose?: () => void }> = ({ color, style, children, closable, onClose }) => {
+export const Tag: React.FC<{ color?: string; icon?: React.ReactNode; style?: React.CSSProperties; children?: React.ReactNode; closable?: boolean; onClose?: () => void }> = ({ color, icon, style, children, closable, onClose }) => {
   const isPresetColor = color && ['default', 'success', 'processing', 'error', 'warning', 'blue', 'green', 'orange', 'red', 'cyan', 'purple'].includes(color);
   const colorClass = isPresetColor ? `ant-tag-${color}` : '';
   const customStyle = !isPresetColor && color ? { background: color, color: '#fff', borderColor: color } : {};
@@ -848,7 +858,7 @@ export const Statistic: React.FC<{ title?: React.ReactNode; value?: number | str
 // ==========================================
 // 16. Progress
 // ==========================================
-export const Progress: React.FC<{ percent?: number; status?: 'success' | 'exception' | 'normal' | 'active'; size?: 'small' | 'default'; type?: 'line' | 'circle' | 'dashboard'; strokeColor?: string; style?: React.CSSProperties }> = ({ percent = 0, status, size, type = 'line', strokeColor, style }) => {
+export const Progress: React.FC<{ percent?: number; status?: 'success' | 'exception' | 'normal' | 'active'; size?: 'small' | 'default'; type?: 'line' | 'circle' | 'dashboard'; strokeColor?: string; showInfo?: boolean; style?: React.CSSProperties }> = ({ percent = 0, status, size, type = 'line', strokeColor, style }) => {
   const isSmall = size === 'small';
   const height = isSmall ? 6 : 8;
 
@@ -897,7 +907,7 @@ export const Progress: React.FC<{ percent?: number; status?: 'success' | 'except
 // ==========================================
 // 17. Checkbox
 // ==========================================
-export const Checkbox: React.FC<{ checked?: boolean; onChange?: (e: any) => void; disabled?: boolean; children?: React.ReactNode; style?: React.CSSProperties }> = ({ checked, onChange, disabled, children, style }) => {
+export const Checkbox: React.FC<{ checked?: boolean; indeterminate?: boolean; onChange?: (e: any) => void; disabled?: boolean; children?: React.ReactNode; style?: React.CSSProperties }> = ({ checked, onChange, disabled, children, style }) => {
   const isChecked = !!checked;
   return (
     <label className={`ant-checkbox-wrapper ${disabled ? 'ant-checkbox-wrapper-disabled' : ''}`} style={{ display: 'inline-flex', alignItems: 'center', cursor: disabled ? 'not-allowed' : 'pointer', ...style }}>
@@ -942,10 +952,12 @@ export const Switch: React.FC<{ checked?: boolean; onChange?: (checked: boolean)
 // ==========================================
 // 19. Input (Input, Password, Search, TextArea)
 // ==========================================
-interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'prefix' | 'size'> {
   prefix?: React.ReactNode;
   suffix?: React.ReactNode;
   allowClear?: boolean;
+  size?: 'small' | 'middle' | 'large' | number;
+  bordered?: boolean;
   onPressEnter?: React.KeyboardEventHandler<HTMLInputElement>;
 }
 
@@ -953,7 +965,7 @@ export const Input: React.FC<InputProps> & {
   Password: React.FC<InputProps>;
   Search: React.FC<any>;
   TextArea: React.FC<any>;
-} = ({ prefix, suffix, allowClear, value, onChange, onPressEnter, style, className = '', ...props }) => {
+} = ({ prefix, suffix, allowClear, size: _inputSize, bordered: _bordered, value, onChange, onPressEnter, style, className = '', ...props }) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -1768,12 +1780,12 @@ Form.Item = ({ name, label, rules, valuePropName = 'value', children, style }) =
           }
         }
         setFieldValue(name, newVal);
-        if (children.props.onChange) {
-          children.props.onChange(e);
+        if ((children.props as any)?.onChange) {
+          (children.props as any).onChange(e);
         }
       }
     };
-    child = React.cloneElement(children, childProps);
+    child = React.cloneElement(children as React.ReactElement<any>, childProps);
   }
 
   return (
@@ -1918,6 +1930,7 @@ export function Table<T = any>({
   const filterDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!openFilterColumnKey) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (filterDropdownRef.current && !filterDropdownRef.current.contains(e.target as Node)) {
         setOpenFilterColumnKey(null);
@@ -1925,7 +1938,7 @@ export function Table<T = any>({
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+  }, [openFilterColumnKey]);
 
   const getRowKey = (record: any, index: number) => {
     if (typeof rowKey === 'function') return rowKey(record, index);
@@ -2235,7 +2248,7 @@ export function Table<T = any>({
 // ==========================================
 // 28. Modal
 // ==========================================
-export const Modal: React.FC<any> = ({
+const BaseModal: React.FC<any> = ({
   title,
   open,
   visible,
@@ -2336,7 +2349,7 @@ export const Modal: React.FC<any> = ({
   );
 };
 
-(Modal as any).confirm = (config: any) => {
+export const Modal: React.FC<any> & { confirm: (config: any) => void } = Object.assign(BaseModal, { confirm: (config: any) => {
   const container = document.createElement('div');
   document.body.appendChild(container);
 
@@ -2371,7 +2384,7 @@ export const Modal: React.FC<any> = ({
 
   const root = createRoot(container);
   root.render(<ConfirmModalWrapper />);
-};
+} });
 
 // ==========================================
 // 29. Tooltip
@@ -2646,6 +2659,7 @@ export const Popconfirm: React.FC<any> = ({
   }, [open]);
 
   useEffect(() => {
+    if (!open) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (
         triggerRef.current && !triggerRef.current.contains(e.target as Node) &&
@@ -2656,7 +2670,7 @@ export const Popconfirm: React.FC<any> = ({
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+  }, [open]);
 
   const popoverElement = shouldRenderPopconfirm && createPortal(
     <div
@@ -2989,6 +3003,7 @@ export const AutoComplete: React.FC<any> = ({ options = [], value, onChange, pla
   const { shouldRender: shouldRenderAuto, animClass: autoAnimClass, overlayRef: autoOverlayRef } = useOverlayAnimation(open && filtered.length > 0, 130);
 
   useEffect(() => {
+    if (!open) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -2996,7 +3011,7 @@ export const AutoComplete: React.FC<any> = ({ options = [], value, onChange, pla
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+  }, [open]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
@@ -3092,6 +3107,7 @@ export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPositi
   const isLeft = tabPosition === 'left';
 
   useEffect(() => {
+    if (hideHeader) return;
     const updateInk = () => {
       const activeEl = listRef.current?.querySelector('.ant-tabs-tab-active') as HTMLElement;
       if (activeEl) {
@@ -3125,14 +3141,11 @@ export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPositi
     };
 
     updateInk();
-    const timer = setTimeout(updateInk, 0); // extra layout recalculation pass
-
     window.addEventListener('resize', updateInk);
     return () => {
-      clearTimeout(timer);
       window.removeEventListener('resize', updateInk);
     };
-  }, [currentKey, isLeft, items]);
+  }, [currentKey, isLeft, hideHeader, items.length]);
 
   return (
     <div
@@ -3200,7 +3213,10 @@ export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPositi
 // ==========================================
 // 40. Upload
 // ==========================================
-export const Upload: React.FC<any> = ({ children, customRequest, onChange, beforeUpload, maxCount }) => {
+export interface UploadProps {
+  [key: string]: any;
+}
+export const Upload: React.FC<UploadProps> = ({ children, customRequest, onChange, beforeUpload, maxCount }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -3384,7 +3400,7 @@ export const Row: React.FC<any> = ({
   className = '',
 }) => {
   const gutterVal: [number, number] = Array.isArray(gutter)
-    ? gutter
+    ? [gutter[0] || 0, gutter[1] || 0]
     : typeof gutter === 'number'
       ? [gutter, gutter]
       : [0, 0];
@@ -3594,7 +3610,7 @@ export const RadioGroup: React.FC<{ value?: any; onChange?: (e: any) => void; di
         {React.Children.map(children, (child) => {
           if (React.isValidElement(child)) {
             const childProps = child.props as any;
-            return React.cloneElement(child, {
+            return React.cloneElement(child as React.ReactElement<any>, {
               checked: String(value) === String(childProps.value),
               disabled: disabled || childProps.disabled,
               onChange: (e: any) => {
@@ -3730,6 +3746,7 @@ export const Popover: React.FC<{
   }, [open]);
 
   useEffect(() => {
+    if (!activeOpen) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         if (open === undefined) setIsOpen(false);
@@ -3738,7 +3755,7 @@ export const Popover: React.FC<{
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [open, onClose]);
+  }, [activeOpen, open, onClose]);
 
   const toggle = () => {
     if (open === undefined) setIsOpen(!isOpen);

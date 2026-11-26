@@ -1,25 +1,11 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback, createContext, useContext } from 'react';
+import React, { useState, useEffect, useRef, useCallback, createContext, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Link } from 'react-router-dom';
-import {
-  EyeOutlined, EyeInvisibleOutlined, CloseCircleFilled, CheckCircleFilled, InfoCircleFilled,
-  ExclamationCircleFilled, CheckOutlined, WarningFilled, UploadOutlined, FileOutlined, DeleteOutlined,
-  FolderOutlined, ArrowLeftOutlined, SearchOutlined, UnorderedListOutlined, AppstoreOutlined,
-  FilePdfOutlined, FileWordOutlined, FileExcelOutlined, FileImageOutlined, FileTextOutlined,
-  ReloadOutlined, PlusOutlined, RightOutlined, ScissorOutlined, CopyOutlined,
-  SnippetsOutlined, EditOutlined, FileZipOutlined, ArrowRightOutlined,
-  SafetyCertificateOutlined, InfoCircleOutlined, DownloadOutlined,
-} from '@ant-design/icons';
-import { DatePicker, DatePickerProps } from './DatePicker';
-import { createSystemCode, isSystemGeneratedCodeField } from '../utils/systemCode';
-import { filesApi } from '../api/endpoints';
-import { formatFileSize } from '../utils/fileStorage';
-export { DatePicker };
-export type { DatePickerProps };
+import { EyeOutlined, EyeInvisibleOutlined, CloseCircleFilled, CheckCircleFilled, InfoCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
 import './theme.css';
 
-// Global trigger tracker for origin-based animations
+// Global trigger tracker for origin-based animations (zero synchronous reflow on click)
 if (typeof window !== 'undefined') {
   const handlePointer = (e: MouseEvent | TouchEvent) => {
     const clientX = 'touches' in e ? e.touches[0]?.clientX : (e as MouseEvent).clientX;
@@ -30,31 +16,25 @@ if (typeof window !== 'undefined') {
     const target = e.target as HTMLElement | null;
     if (target) {
       const triggerEl = target.closest('button, a, [role="button"], .ant-btn, .win11-cmd-btn, .k-action-btn, tr, td, .ant-table-row, .ant-select, .ant-dropdown, .ant-menu-item');
-      if (triggerEl) {
-        (window as any).__lastTriggerRect = triggerEl.getBoundingClientRect();
-      } else {
-        (window as any).__lastTriggerRect = target.getBoundingClientRect();
-      }
+      (window as any).__lastTriggerEl = triggerEl || target;
+      (window as any).__lastTriggerRect = null;
     }
   };
 
-  window.addEventListener('mousedown', handlePointer as any, true);
-  window.addEventListener('touchstart', handlePointer as any, true);
+  window.addEventListener('mousedown', handlePointer as any, { capture: true, passive: true });
+  window.addEventListener('touchstart', handlePointer as any, { capture: true, passive: true });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       const active = document.activeElement as HTMLElement | null;
       if (active) {
-        (window as any).__lastTriggerRect = active.getBoundingClientRect();
-        (window as any).__lastClickPos = {
-          x: (window as any).__lastTriggerRect.left + (window as any).__lastTriggerRect.width / 2,
-          y: (window as any).__lastTriggerRect.top + (window as any).__lastTriggerRect.height / 2,
-        };
+        (window as any).__lastTriggerEl = active;
+        (window as any).__lastTriggerRect = null;
       }
     }
-  }, true);
+  }, { capture: true, passive: true });
 }
 
-export function useOverlayAnimation(open: boolean, durationMs = 180) {
+export function useOverlayAnimation(open: boolean, durationMs = 200) {
   const [shouldRender, setShouldRender] = useState(open);
   const [animClass, setAnimClass] = useState<'enter' | 'exit'>(open ? 'enter' : 'exit');
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -71,7 +51,8 @@ export function useOverlayAnimation(open: boolean, durationMs = 180) {
     lockedOriginRef.current = null;
   }, []);
 
-  useEffect(() => {
+  // Switch animation state synchronously inside useLayoutEffect so no extra frame renders with the old class
+  React.useLayoutEffect(() => {
     if (open) {
       if (exitTimerRef.current) {
         clearTimeout(exitTimerRef.current);
@@ -94,14 +75,15 @@ export function useOverlayAnimation(open: boolean, durationMs = 180) {
     }
   }, [open, durationMs]);
 
-  // Synchronously compute and lock transform-origin relative to overlay element bounding box
+  // Synchronously compute and lock transform-origin ONLY when opening (never recalculate on close)
   React.useLayoutEffect(() => {
     if (shouldRender && overlayRef.current) {
       if (open && !lockedOriginRef.current) {
         let triggerX = window.innerWidth / 2;
         let triggerY = window.innerHeight / 2;
 
-        const lastRect = (window as any).__lastTriggerRect;
+        const lastEl = (window as any).__lastTriggerEl as HTMLElement | null;
+        const lastRect = (window as any).__lastTriggerRect || (lastEl && lastEl.isConnected ? lastEl.getBoundingClientRect() : null);
         const lastPos = (window as any).__lastClickPos;
 
         if (lastRect) {
@@ -122,8 +104,6 @@ export function useOverlayAnimation(open: boolean, durationMs = 180) {
 
       if (lockedOriginRef.current) {
         overlayRef.current.style.transformOrigin = lockedOriginRef.current;
-      } else {
-        overlayRef.current.style.transformOrigin = 'top center';
       }
     }
   }, [shouldRender, open]);
@@ -142,14 +122,6 @@ export const ConfigProvider: React.FC<{ locale?: any; renderEmpty?: () => React.
     </ConfigContext.Provider>
   );
 };
-
-export const ModalContext = createContext<{
-  setModalLoading: (loading: boolean) => void;
-  isModalLoading: boolean;
-}>({
-  setModalLoading: () => {},
-  isModalLoading: false,
-});
 
 // ==========================================
 // 2. Empty
@@ -264,11 +236,11 @@ interface SpaceProps {
   direction?: 'horizontal' | 'vertical';
   size?: number | 'small' | 'middle' | 'large';
   align?: 'start' | 'end' | 'center' | 'baseline';
+  wrap?: boolean;
+  flexWrap?: string;
+  onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
   style?: React.CSSProperties;
   className?: string;
-  onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
-  wrap?: boolean;
-  flexWrap?: React.CSSProperties['flexWrap'];
 }
 
 export const Space: React.FC<SpaceProps> = ({
@@ -278,8 +250,6 @@ export const Space: React.FC<SpaceProps> = ({
   align = 'center',
   style,
   className,
-  wrap,
-  flexWrap,
 }) => {
   let gapVal = 8;
   if (typeof size === 'number') gapVal = size;
@@ -294,7 +264,6 @@ export const Space: React.FC<SpaceProps> = ({
         display: 'inline-flex',
         flexDirection: direction === 'vertical' ? 'column' : 'row',
         gap: gapVal,
-        flexWrap: flexWrap || (wrap ? 'wrap' : undefined),
         ...style,
       }}
     >
@@ -313,10 +282,11 @@ interface TypographyTextProps {
   children?: React.ReactNode;
   type?: 'secondary' | 'success' | 'warning' | 'danger';
   strong?: boolean;
+  code?: boolean;
+  ellipsis?: boolean | { rows?: number };
+  copyable?: boolean | { text?: string };
   style?: React.CSSProperties;
   className?: string;
-  code?: boolean;
-  ellipsis?: boolean | { tooltip?: boolean };
 }
 
 export const Typography: React.FC<{ children?: React.ReactNode; style?: React.CSSProperties; className?: string }> & {
@@ -328,19 +298,26 @@ export const Typography: React.FC<{ children?: React.ReactNode; style?: React.CS
   return <div className={`ant-typography ${className || ''}`} style={style}>{children}</div>;
 };
 
-Typography.Text = ({ children, type, strong, ellipsis, style, className }) => {
+Typography.Text = ({ children, type, strong, code, ellipsis, style, className }) => {
   const typeClass = type ? `ant-typography-${type}` : '';
   const weightStyle = strong ? { fontWeight: 600 } : {};
   const ellipsisStyle: React.CSSProperties = ellipsis ? {
+    display: 'inline-block',
+    maxWidth: '100%',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
-    display: 'inline-block',
-    maxWidth: '100%',
     verticalAlign: 'bottom',
   } : {};
+  const codeStyle: React.CSSProperties = code ? {
+    background: 'rgba(0,0,0,0.06)',
+    padding: '2px 4px',
+    borderRadius: 3,
+    fontFamily: 'monospace',
+    fontSize: '0.9em',
+  } : {};
   return (
-    <span className={`ant-typography ${typeClass} ${className || ''}`} style={{ ...weightStyle, ...ellipsisStyle, ...style }}>
+    <span className={`ant-typography ${typeClass} ${className || ''}`} style={{ ...weightStyle, ...ellipsisStyle, ...codeStyle, ...style }}>
       {children}
     </span>
   );
@@ -374,22 +351,23 @@ Typography.Paragraph = ({ children, style, className }) => {
 // ==========================================
 // 6. Menu
 // ==========================================
-export interface MenuProps {
-  items?: Array<{
-    key?: string;
-    label?: React.ReactNode;
-    icon?: React.ReactNode;
-    danger?: boolean;
-    disabled?: boolean;
-    type?: 'divider' | 'group' | string;
-    children?: any[];
-    onClick?: (info: any) => void;
-  }>;
-  selectedKeys?: string[];
+export interface MenuItem {
+  key?: string;
+  type?: string;
+  icon?: React.ReactNode;
+  label?: React.ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
   onClick?: (info: { key: string; domEvent: React.MouseEvent }) => void;
+}
+
+export interface MenuProps {
+  items?: MenuItem[];
+  selectedKeys?: string[];
   mode?: 'vertical' | 'horizontal' | 'inline';
-  compact?: boolean;
+  onClick?: (info: { key: string }) => void;
   style?: React.CSSProperties;
+  compact?: boolean;
 }
 
 export const Menu: React.FC<MenuProps> = ({ items = [], selectedKeys = [], mode = 'inline', onClick, style, compact }) => {
@@ -398,39 +376,15 @@ export const Menu: React.FC<MenuProps> = ({ items = [], selectedKeys = [], mode 
       className={`ant-menu ant-menu-light ant-menu-root ant-menu-${mode}`}
       style={{
         listStyle: 'none',
+        padding: 0,
         margin: 0,
-        padding: compact ? '4px 0' : 0,
-        background: '#ffffff',
-        backgroundColor: '#ffffff',
-        borderRadius: 6,
-        userSelect: 'none',
         ...style,
       }}
     >
       {items.map((item, idx) => {
         if (!item) return null;
-        if (item.type === 'divider') {
-          return (
-            <li
-              key={item.key || `divider-${idx}`}
-              className="ant-menu-item-divider"
-              style={{
-                height: 1,
-                minHeight: 1,
-                maxHeight: 1,
-                margin: '4px 0',
-                padding: 0,
-                overflow: 'hidden',
-                lineHeight: 0,
-                backgroundColor: '#F1F5F9',
-                border: 'none',
-                listStyle: 'none',
-              }}
-            />
-          );
-        }
-        const itemKey = item.key || `menu-item-${idx}`;
-        const isSelected = selectedKeys.includes(itemKey);
+        if (item.type === 'divider') return <li key={item.key || idx} style={{ height: 1, background: 'var(--antd-border)', margin: '4px 0' }} />;
+        const isSelected = item.key ? selectedKeys.includes(item.key) : false;
 
         let linkTo: string | undefined;
         let linkHref: string | undefined;
@@ -448,19 +402,22 @@ export const Menu: React.FC<MenuProps> = ({ items = [], selectedKeys = [], mode 
         }
 
         const handleItemClick = (e: React.MouseEvent) => {
-          if (item.disabled) return;
-          onClick && onClick({ key: itemKey, domEvent: e });
-          item.onClick && item.onClick({ key: itemKey, domEvent: e });
+          if (item.disabled) {
+            e.stopPropagation();
+            return;
+          }
+          item.onClick && item.onClick({ key: item.key || '', domEvent: e });
+          onClick && onClick({ key: item.key || '' });
         };
 
         const innerContent = (
           <>
             {item.icon && (
-              <span className="ant-menu-item-icon" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 14, fontSize: 13, flexShrink: 0 }}>
+              <span className="ant-menu-item-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
                 {item.icon}
               </span>
             )}
-            <span className="ant-menu-title-content" style={{ flex: 1, display: 'inline-flex', alignItems: 'center', textAlign: 'left', whiteSpace: 'nowrap' }}>
+            <span className="ant-menu-title-content" style={{ flex: 1 }}>
               {labelContent}
             </span>
           </>
@@ -470,9 +427,10 @@ export const Menu: React.FC<MenuProps> = ({ items = [], selectedKeys = [], mode 
           display: 'flex',
           alignItems: 'center',
           cursor: item.disabled ? 'not-allowed' : 'pointer',
+          opacity: item.disabled ? 0.45 : 1,
           borderRadius: compact ? 4 : 8,
           margin: compact ? '1px 4px' : '3px 8px',
-          color: item.danger ? '#EF4444' : item.disabled ? '#94A3B8' : isSelected ? 'var(--color-accent, #009688)' : 'var(--antd-text)',
+          color: isSelected ? 'var(--color-accent, #009688)' : 'var(--antd-text)',
           background: isSelected ? 'rgba(0, 150, 136, 0.08)' : 'transparent',
           transition: 'all 0.15s ease',
           padding: 0,
@@ -492,22 +450,10 @@ export const Menu: React.FC<MenuProps> = ({ items = [], selectedKeys = [], mode 
 
         return (
           <li
-            key={itemKey}
+            key={item.key}
             className={`ant-menu-item ${isSelected ? 'ant-menu-item-selected' : ''} ${item.danger ? 'ant-menu-item-danger' : ''}`}
             onClick={handleItemClick}
             style={itemStyle}
-            onMouseEnter={(e) => {
-              if (!item.disabled && !isSelected) {
-                e.currentTarget.style.background = item.danger ? '#FEF2F2' : '#F5F5F5';
-                if (item.danger) e.currentTarget.style.color = '#DC2626';
-              }
-            }}
-            onMouseLeave={(e) => {
-              if (!item.disabled && !isSelected) {
-                e.currentTarget.style.background = 'transparent';
-                e.currentTarget.style.color = item.danger ? '#EF4444' : 'var(--antd-text)';
-              }
-            }}
           >
             {linkTo ? (
               <Link to={linkTo} style={linkStyle}>
@@ -567,15 +513,13 @@ export const Avatar: React.FC<{ size?: number | 'small' | 'large' | 'default'; i
 export const Dropdown: React.FC<{
   menu?: MenuProps;
   overlay?: React.ReactNode;
-  placement?: 'bottomLeft' | 'bottomRight' | 'topLeft' | 'topRight' | string;
+  placement?: string;
   children: React.ReactNode;
   trigger?: ('click' | 'hover')[];
   open?: boolean;
-  disabled?: boolean;
   onOpenChange?: (open: boolean) => void;
-  overlayStyle?: React.CSSProperties;
-  dropdownRender?: (menu: React.ReactNode) => React.ReactNode;
-}> = ({ menu, overlay, children, open: openProp, disabled, placement = 'bottomRight', onOpenChange, overlayStyle, dropdownRender }) => {
+  disabled?: boolean;
+}> = ({ menu, overlay, children, open: openProp, onOpenChange, disabled }) => {
   const [open, setOpen] = useState(false);
   const [computedPlacement, setComputedPlacement] = useState<'bottom' | 'top'>('bottom');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -584,20 +528,22 @@ export const Dropdown: React.FC<{
   const isDropdownOpen = isControlled ? !!openProp : open;
   const { shouldRender, animClass, overlayRef, closeImmediately: closeDropdownImmediately } = useOverlayAnimation(isDropdownOpen, 140);
 
-  const setOpenState = (val: boolean) => {
-    if (!isControlled) setOpen(val);
-    onOpenChange?.(val);
+  const handleOpenChange = (next: boolean) => {
+    if (disabled) return;
+    if (!isControlled) setOpen(next);
+    onOpenChange && onOpenChange(next);
   };
 
   useEffect(() => {
+    if (!isDropdownOpen) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpenState(false);
+        handleOpenChange(false);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+  }, [isDropdownOpen]);
 
   useEffect(() => {
     if (isDropdownOpen && containerRef.current) {
@@ -611,50 +557,18 @@ export const Dropdown: React.FC<{
     }
   }, [isDropdownOpen]);
 
-  const defaultMenuEl = menu ? (
-    <Menu
-      items={menu.items}
-      selectedKeys={menu.selectedKeys}
-      onClick={(info) => {
-        closeDropdownImmediately();
-        setOpenState(false);
-        menu.onClick && menu.onClick(info);
-      }}
-      compact={true}
-      style={{
-        margin: 0,
-        padding: '4px 0',
-        maxHeight: menu.style?.maxHeight || 'none',
-        overflowY: menu.style?.overflowY || 'visible',
-        ...menu.style,
-      }}
-    />
-  ) : null;
-
-  const defaultContent = defaultMenuEl || overlay || null;
-  const menuContent = dropdownRender ? dropdownRender(defaultContent) : defaultContent;
-
   return (
-    <div ref={containerRef} style={{ position: 'relative', display: 'inline-block' }} onClick={(e) => e.stopPropagation()}>
-      <div
-        onClick={(e) => {
-          e.stopPropagation();
-          if (disabled) return;
-          setOpenState(!isDropdownOpen);
-        }}
-        style={{ cursor: disabled ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center' }}
-      >
+    <div ref={containerRef} style={{ position: 'relative', display: 'inline-block' }}>
+      <div onClick={() => !disabled && handleOpenChange(!isDropdownOpen)} style={{ cursor: disabled ? 'not-allowed' : 'pointer' }}>
         {children}
       </div>
-      {shouldRender && menuContent && (
+      {shouldRender && (menu || overlay) && (
         <div
           ref={overlayRef}
           className={`custom-dropdown-menu ${animClass === 'enter' ? 'k-pop-enter' : 'k-pop-exit'}`}
           style={{
             position: 'absolute',
-            ...(placement === 'bottomLeft' || placement === 'topLeft'
-              ? { left: 0, right: 'auto' }
-              : { right: 0, left: 'auto' }),
+            right: 0,
             ...(computedPlacement === 'top' 
               ? { bottom: '100%', top: 'auto', marginBottom: 4 } 
               : { top: '100%', bottom: 'auto', marginTop: 4 }),
@@ -664,10 +578,21 @@ export const Dropdown: React.FC<{
             boxShadow: '0 6px 16px rgba(0, 0, 0, 0.08)',
             zIndex: 1000,
             minWidth: 150,
-            ...overlayStyle,
           }}
         >
-          {menuContent}
+          {overlay ? overlay : (menu && (
+            <Menu
+              items={menu.items}
+              selectedKeys={menu.selectedKeys}
+              onClick={(info) => {
+                closeDropdownImmediately();
+                handleOpenChange(false);
+                menu.onClick && menu.onClick(info);
+              }}
+              compact={true}
+              style={{ margin: 0, padding: '4px 0', maxHeight: menu.style?.maxHeight || 'none', overflowY: menu.style?.overflowY || 'visible' }}
+            />
+          ))}
         </div>
       )}
     </div>
@@ -677,16 +602,12 @@ export const Dropdown: React.FC<{
 // ==========================================
 // 9. Spin
 // ==========================================
-export const Spin: React.FC<{ size?: 'small' | 'default' | 'large'; tip?: string; spinning?: boolean; children?: React.ReactNode; style?: React.CSSProperties }> = ({ size = 'default', tip, spinning = true, children, style }) => {
+export const Spin: React.FC<{ size?: 'small' | 'default' | 'large'; tip?: string; spinning?: boolean; children?: React.ReactNode }> = ({ size = 'default', tip, spinning = true, children }) => {
   if (!spinning) return <>{children}</>;
 
   return (
-    <div style={{ position: 'relative', display: children ? 'block' : 'inline-block', width: children ? '100%' : undefined, ...style }}>
-      {children && (
-        <div style={{ opacity: 0.45, pointerEvents: 'none', filter: 'blur(0.5px)', transition: 'all 0.2s ease-in-out', userSelect: 'none' }}>
-          {children}
-        </div>
-      )}
+    <div style={{ position: 'relative', display: children ? 'block' : 'inline-block' }}>
+      {children && <div style={{ opacity: 0.5, pointerEvents: 'none' }}>{children}</div>}
       <div
         className={`ant-spin ant-spin-spinning ant-spin-${size}`}
         style={{
@@ -694,13 +615,12 @@ export const Spin: React.FC<{ size?: 'small' | 'default' | 'large'; tip?: string
           top: '50%',
           left: '50%',
           transform: children ? 'translate(-50%, -50%)' : 'none',
-          zIndex: 10,
+          zIndex: 4,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 10,
-          pointerEvents: 'none',
+          gap: 8,
         }}
       >
         <span className="ant-spin-dot ant-spin-dot-spin">
@@ -709,7 +629,7 @@ export const Spin: React.FC<{ size?: 'small' | 'default' | 'large'; tip?: string
           <i className="ant-spin-dot-item"></i>
           <i className="ant-spin-dot-item"></i>
         </span>
-        {tip && <div style={{ color: 'var(--antd-primary, #009688)', fontSize: 13.5, fontWeight: 600, letterSpacing: '0.2px' }}>{tip}</div>}
+        {tip && <div style={{ color: 'var(--antd-primary)', fontSize: 14 }}>{tip}</div>}
       </div>
     </div>
   );
@@ -718,7 +638,7 @@ export const Spin: React.FC<{ size?: 'small' | 'default' | 'large'; tip?: string
 // ==========================================
 // 10. Button
 // ==========================================
-interface ButtonProps {
+interface ButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'type'> {
   type?: 'primary' | 'dashed' | 'link' | 'text' | 'default';
   danger?: boolean;
   disabled?: boolean;
@@ -726,15 +646,12 @@ interface ButtonProps {
   shape?: 'circle' | 'round';
   loading?: boolean;
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  onMouseEnter?: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  onMouseLeave?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   style?: React.CSSProperties;
   className?: string;
   htmlType?: 'submit' | 'button' | 'reset';
   children?: React.ReactNode;
   size?: 'small' | 'middle' | 'large';
   block?: boolean;
-  title?: string;
 }
 
 export const Button: React.FC<ButtonProps> = ({
@@ -745,33 +662,24 @@ export const Button: React.FC<ButtonProps> = ({
   shape,
   loading,
   onClick,
-  onMouseEnter,
-  onMouseLeave,
   style,
   className = '',
   htmlType = 'button',
   children,
   size = 'middle',
   block,
-  title,
 }) => {
-  const modalCtx = useContext(ModalContext);
-  const isAutoLoading = htmlType === 'submit' && modalCtx?.isModalLoading;
-  const isLoading = Boolean(loading || isAutoLoading);
-  const isDisabled = Boolean(disabled || isLoading || modalCtx?.isModalLoading);
-
   const btnTypeClass = type ? `ant-btn-${type}` : '';
   const dangerClass = danger ? 'ant-btn-dangerous' : '';
   const shapeClass = shape ? `ant-btn-${shape}` : '';
-  const loadingClass = isLoading ? 'ant-btn-loading' : '';
+  const loadingClass = loading ? 'ant-btn-loading' : '';
   const sizeClass = size ? `ant-btn-${size}` : '';
   const blockClass = block ? 'ant-btn-block' : '';
 
   return (
     <button
       type={htmlType}
-      title={title}
-      disabled={isDisabled}
+      disabled={disabled || loading}
       onClick={onClick}
       className={`ant-btn ${btnTypeClass} ${dangerClass} ${shapeClass} ${loadingClass} ${sizeClass} ${blockClass} ${className}`}
       style={{
@@ -779,11 +687,10 @@ export const Button: React.FC<ButtonProps> = ({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
-        cursor: isDisabled ? (isLoading ? 'wait' : 'not-allowed') : 'pointer',
         ...style,
       }}
     >
-      {isLoading ? (
+      {loading ? (
         <span className="ant-btn-loading-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
           <svg viewBox="0 0 50 50" style={{ width: 14, height: 14, animation: 'antSpin 1s linear infinite' }}>
             <circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" strokeWidth="5" strokeDasharray="80, 200" strokeDashoffset="0" strokeLinecap="round" />
@@ -832,7 +739,14 @@ export const Divider: React.FC<{
 // ==========================================
 // 12. Badge
 // ==========================================
-export const Badge: React.FC<{ status?: 'success' | 'processing' | 'default' | 'error' | 'warning'; text?: React.ReactNode; count?: React.ReactNode; size?: 'default' | 'small' | string; style?: React.CSSProperties; children?: React.ReactNode }> = ({ status, text, count, size, style, children }) => {
+export const Badge: React.FC<{
+  status?: 'success' | 'processing' | 'default' | 'error' | 'warning';
+  text?: React.ReactNode;
+  count?: React.ReactNode;
+  size?: 'default' | 'small' | string;
+  style?: React.CSSProperties;
+  children?: React.ReactNode;
+}> = ({ status, text, count, size, style, children }) => {
   if (status) {
     return (
       <span className={`ant-badge ant-badge-status ant-badge-status-${status}`} style={style}>
@@ -875,57 +789,65 @@ export const Badge: React.FC<{ status?: 'success' | 'processing' | 'default' | '
 // ==========================================
 // 13. Tag
 // ==========================================
-export const Tag: React.FC<{ color?: string; icon?: React.ReactNode; style?: React.CSSProperties; children?: React.ReactNode; closable?: boolean; onClose?: () => void; onClick?: (e: any) => void; title?: string }> = ({ color, icon, style, children, closable, onClose, onClick, title }) => {
-  const PRESET_TAG_STYLES: Record<string, { bg: string; border: string; color: string }> = {
-    default: { bg: '#fafafa', border: '#d9d9d9', color: '#595959' },
-    success: { bg: '#f6ffed', border: '#b7eb8f', color: '#389e0d' },
-    processing: { bg: '#e6f7ff', border: '#91d5ff', color: '#096dd9' },
-    error: { bg: '#fff2f0', border: '#ffccc7', color: '#cf1322' },
-    warning: { bg: '#fffbe6', border: '#ffe58f', color: '#d48806' },
-    blue: { bg: '#e6f7ff', border: '#91d5ff', color: '#096dd9' },
-    green: { bg: '#f6ffed', border: '#b7eb8f', color: '#389e0d' },
-    orange: { bg: '#fffbe6', border: '#ffe58f', color: '#d48806' },
-    red: { bg: '#fff2f0', border: '#ffccc7', color: '#cf1322' },
-    cyan: { bg: '#e6fffb', border: '#87e8de', color: '#08979c' },
-    purple: { bg: '#f9f0ff', border: '#d3ade6', color: '#531dab' },
-    geekblue: { bg: '#f0f5ff', border: '#adc6ff', color: '#1d39c4' },
-    magenta: { bg: '#fff0f6', border: '#ffadd2', color: '#c41d7f' },
-    volcano: { bg: '#fff2e8', border: '#ffbb96', color: '#d4380d' },
-    gold: { bg: '#fffbe6', border: '#ffe58f', color: '#d48806' },
-    lime: { bg: '#fcffe6', border: '#eaff8f', color: '#7cb305' },
-  };
+export const Tag: React.FC<{
+  color?: string;
+  icon?: React.ReactNode;
+  style?: React.CSSProperties;
+  children?: React.ReactNode;
+  closable?: boolean;
+  onClose?: () => void;
+  onClick?: (e: React.MouseEvent<HTMLSpanElement>) => void;
+  className?: string;
+}> & {
+  CheckableTag: React.FC<{ checked?: boolean; onChange?: (checked: boolean) => void; style?: React.CSSProperties; children?: React.ReactNode }>;
+} = Object.assign(
+  ({ color, icon, style, children, closable, onClose, onClick, className = '' }: any) => {
+    const isPresetColor = color && ['default', 'success', 'processing', 'error', 'warning', 'blue', 'green', 'orange', 'red', 'cyan', 'purple'].includes(color);
+    const colorClass = isPresetColor ? `ant-tag-${color}` : '';
+    const customStyle = !isPresetColor && color ? { background: color, color: '#fff', borderColor: color } : {};
 
-  const presetStyle = color && PRESET_TAG_STYLES[color];
-  const customStyle = presetStyle
-    ? { background: presetStyle.bg, borderColor: presetStyle.border, color: presetStyle.color }
-    : color
-    ? { background: color, color: '#fff', borderColor: color }
-    : {};
-
-  return (
-    <span
-      className={`ant-tag ${presetStyle ? `ant-tag-${color}` : ''}`}
-      style={{ display: 'inline-flex', alignItems: 'center', ...customStyle, ...style }}
-      onClick={onClick}
-      title={title}
-    >
-      {icon && <span style={{ marginRight: 4, display: 'inline-flex', alignItems: 'center' }}>{icon}</span>}
-      {children}
-      {closable && (
+    return (
+      <span className={`ant-tag ${colorClass} ${className}`} style={{ ...customStyle, ...style }} onClick={onClick}>
+        {icon && <span style={{ marginRight: 4 }}>{icon}</span>}
+        {children}
+        {closable && (
+          <span
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose && onClose();
+            }}
+            style={{ marginLeft: 4, cursor: 'pointer', fontWeight: 'bold' }}
+          >
+            ×
+          </span>
+        )}
+      </span>
+    );
+  },
+  {
+    CheckableTag: ({ checked, onChange, style, children }: any) => {
+      return (
         <span
-          className="ant-tag-close-icon"
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose && onClose();
+          className={`ant-tag ant-tag-checkable ${checked ? 'ant-tag-checkable-checked' : ''}`}
+          onClick={() => onChange && onChange(!checked)}
+          style={{
+            cursor: 'pointer',
+            userSelect: 'none',
+            borderRadius: 4,
+            padding: '3px 10px',
+            transition: 'all 0.2s',
+            background: checked ? '#e0f2f1' : '#fafafa',
+            color: checked ? '#00796b' : 'rgba(0,0,0,0.85)',
+            border: checked ? '1px solid #009688' : '1px solid #d9d9d9',
+            ...style
           }}
-          style={{ marginLeft: 4, cursor: 'pointer' }}
         >
-          ×
+          {children}
         </span>
-      )}
-    </span>
-  );
-};
+      );
+    }
+  }
+);
 
 // ==========================================
 // 14. Alert
@@ -999,15 +921,28 @@ export const Alert: React.FC<{ message: React.ReactNode; description?: React.Rea
 // ==========================================
 // 15. Statistic
 // ==========================================
-export const Statistic: React.FC<{ title?: React.ReactNode; value?: number | string; precision?: number; prefix?: React.ReactNode; suffix?: React.ReactNode; valueStyle?: React.CSSProperties; style?: React.CSSProperties; loading?: boolean }> = ({ title, value, precision, prefix, suffix, valueStyle, style, loading }) => {
-  const displayValue = typeof value === 'number' && precision !== undefined ? value.toFixed(precision) : value;
+export const Statistic: React.FC<{
+  title?: React.ReactNode;
+  value?: number | string;
+  prefix?: React.ReactNode;
+  suffix?: React.ReactNode;
+  valueStyle?: React.CSSProperties;
+  style?: React.CSSProperties;
+  loading?: boolean;
+}> = ({ title, value, prefix, suffix, valueStyle, style, loading }) => {
   return (
     <div className="ant-statistic" style={style}>
       {title && <div className="ant-statistic-title" style={{ color: 'var(--antd-text-secondary)', marginBottom: 4, fontSize: 14 }}>{title}</div>}
       <div className="ant-statistic-content" style={{ display: 'flex', alignItems: 'baseline', fontSize: 24, fontWeight: 'bold', color: 'var(--antd-text)', ...valueStyle }}>
-        {prefix && <span className="ant-statistic-content-prefix" style={{ marginRight: 4 }}>{prefix}</span>}
-        <span className="ant-statistic-content-value">{displayValue}</span>
-        {suffix && <span className="ant-statistic-content-suffix" style={{ marginLeft: 4 }}>{suffix}</span>}
+        {loading ? (
+          <Spin size="small" />
+        ) : (
+          <>
+            {prefix && <span className="ant-statistic-content-prefix" style={{ marginRight: 4 }}>{prefix}</span>}
+            <span className="ant-statistic-content-value">{value}</span>
+            {suffix && <span className="ant-statistic-content-suffix" style={{ marginLeft: 4 }}>{suffix}</span>}
+          </>
+        )}
       </div>
     </div>
   );
@@ -1016,7 +951,7 @@ export const Statistic: React.FC<{ title?: React.ReactNode; value?: number | str
 // ==========================================
 // 16. Progress
 // ==========================================
-export const Progress: React.FC<{ percent?: number; status?: 'success' | 'exception' | 'normal' | 'active'; size?: 'small' | 'default'; type?: 'line' | 'circle' | 'dashboard'; strokeColor?: string; showInfo?: boolean; style?: React.CSSProperties }> = ({ percent = 0, status, size, type = 'line', strokeColor, showInfo = true, style }) => {
+export const Progress: React.FC<{ percent?: number; status?: 'success' | 'exception' | 'normal' | 'active'; size?: 'small' | 'default'; type?: 'line' | 'circle' | 'dashboard'; strokeColor?: string; showInfo?: boolean; style?: React.CSSProperties }> = ({ percent = 0, status, size, type = 'line', strokeColor, style }) => {
   const isSmall = size === 'small';
   const height = isSmall ? 6 : 8;
 
@@ -1047,7 +982,7 @@ export const Progress: React.FC<{ percent?: number; status?: 'success' | 'except
             style={{ transition: 'stroke-dashoffset 0.3s ease' }}
           />
         </svg>
-        {showInfo && <span style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', fontSize: 16, fontWeight: 'bold' }}>{percent}%</span>}
+        <span style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', fontSize: 16, fontWeight: 'bold' }}>{percent}%</span>
       </div>
     );
   }
@@ -1057,7 +992,7 @@ export const Progress: React.FC<{ percent?: number; status?: 'success' | 'except
       <div style={{ flex: 1, background: '#f5f5f5', borderRadius: 100, height, overflow: 'hidden' }}>
         <div style={{ width: `${percent}%`, background: color, height: '100%', borderRadius: 100, transition: 'width 0.3s ease' }} />
       </div>
-      {showInfo && <span className="ant-progress-text" style={{ fontSize: 12, minWidth: 32 }}>{percent}%</span>}
+      <span className="ant-progress-text" style={{ fontSize: 12, minWidth: 32 }}>{percent}%</span>
     </div>
   );
 };
@@ -1087,21 +1022,19 @@ export const Checkbox: React.FC<{ checked?: boolean; indeterminate?: boolean; on
 // ==========================================
 // 18. Switch
 // ==========================================
-interface SwitchProps {
+export const Switch: React.FC<{
   checked?: boolean;
   defaultChecked?: boolean;
   onChange?: (checked: boolean) => void;
   disabled?: boolean;
   checkedChildren?: React.ReactNode;
   unCheckedChildren?: React.ReactNode;
+  size?: 'small' | 'default';
   style?: React.CSSProperties;
-  size?: 'small' | 'default' | string;
-  className?: string;
-}
-
-export const Switch: React.FC<SwitchProps> = ({ checked, defaultChecked = false, onChange, disabled, checkedChildren, unCheckedChildren, style, size, className = '' }) => {
-  const [uncontrolledChecked, setUncontrolledChecked] = useState(defaultChecked);
-  const isChecked = checked ?? uncontrolledChecked;
+}> = ({ checked, defaultChecked = false, onChange, disabled, checkedChildren, unCheckedChildren, size, style }) => {
+  const [internalChecked, setInternalChecked] = useState(defaultChecked);
+  const isChecked = checked !== undefined ? !!checked : internalChecked;
+  const hasLabel = checkedChildren !== undefined || unCheckedChildren !== undefined;
   return (
     <button
       type="button"
@@ -1109,16 +1042,19 @@ export const Switch: React.FC<SwitchProps> = ({ checked, defaultChecked = false,
       aria-checked={isChecked}
       disabled={disabled}
       onClick={() => {
-        if (checked === undefined) setUncontrolledChecked(!isChecked);
-        onChange && onChange(!isChecked);
+        const next = !isChecked;
+        if (checked === undefined) setInternalChecked(next);
+        onChange && onChange(next);
       }}
-      className={`ant-switch ${size === 'small' ? 'ant-switch-small' : ''} ${isChecked ? 'ant-switch-checked' : ''} ${disabled ? 'ant-switch-disabled' : ''} ${className}`}
+      className={`ant-switch ${isChecked ? 'ant-switch-checked' : ''} ${disabled ? 'ant-switch-disabled' : ''} ${size === 'small' ? 'ant-switch-small' : ''}`}
       style={style}
     >
       <div className="ant-switch-handle" />
-      <span className="ant-switch-inner">
-        {isChecked ? checkedChildren : unCheckedChildren}
-      </span>
+      {hasLabel && (
+        <span className="ant-switch-inner">
+          {isChecked ? checkedChildren : unCheckedChildren}
+        </span>
+      )}
     </button>
   );
 };
@@ -1126,39 +1062,20 @@ export const Switch: React.FC<SwitchProps> = ({ checked, defaultChecked = false,
 // ==========================================
 // 19. Input (Input, Password, Search, TextArea)
 // ==========================================
-interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'prefix' | 'size'> {
+export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'prefix' | 'size'> {
   prefix?: React.ReactNode;
   suffix?: React.ReactNode;
   allowClear?: boolean;
-  onPressEnter?: React.KeyboardEventHandler<HTMLInputElement>;
+  size?: 'small' | 'middle' | 'large' | number;
   bordered?: boolean;
-  size?: 'small' | 'middle' | 'large' | string;
+  onPressEnter?: React.KeyboardEventHandler<HTMLInputElement>;
 }
 
 export const Input: React.FC<InputProps> & {
   Password: React.FC<InputProps>;
   Search: React.FC<any>;
   TextArea: React.FC<any>;
-} = ({ prefix, suffix, allowClear, value, onChange, onPressEnter, bordered, style, className = '', size, ...props }) => {
-  const effectivePlaceholder = typeof props.placeholder === 'string'
-    ? props.placeholder.replace(/\s*\([tT][ùuỳ][yY]\s*[cC]họn\)/gi, '')
-    : props.placeholder;
-
-  if (props.type === 'date') {
-    return (
-      <DatePicker
-        value={value !== undefined ? String(value) : undefined}
-        onChange={(val) => {
-          onChange && onChange({ target: { value: val } } as any);
-        }}
-        placeholder={effectivePlaceholder || 'YYYY-MM-DD'}
-        disabled={props.disabled}
-        style={style}
-        className={className}
-      />
-    );
-  }
-
+} = ({ prefix, suffix, allowClear, size: _inputSize, bordered: _bordered, value, onChange, onPressEnter, style, className = '', ...props }) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -1169,11 +1086,6 @@ export const Input: React.FC<InputProps> & {
 
   const hasAffix = prefix || suffix || allowClear;
 
-  const isBorderedFalse = bordered === false;
-  const mergedStyle: React.CSSProperties = isBorderedFalse
-    ? { border: 'none', outline: 'none', boxShadow: 'none', background: 'transparent', ...style }
-    : { ...style };
-
   if (!hasAffix) {
     return (
       <input
@@ -1182,9 +1094,8 @@ export const Input: React.FC<InputProps> & {
         onChange={onChange}
         onKeyDown={handleKeyDown}
         className={`ant-input ${className}`}
-        style={mergedStyle}
+        style={style}
         {...props}
-        placeholder={effectivePlaceholder}
       />
     );
   }
@@ -1192,7 +1103,7 @@ export const Input: React.FC<InputProps> & {
   return (
     <span
       className={`ant-input-affix-wrapper ${className}`}
-      style={mergedStyle}
+      style={style}
       onClick={() => inputRef.current?.focus()}
     >
       {prefix && <span style={{ marginRight: 8, display: 'inline-flex', alignItems: 'center' }}>{prefix}</span>}
@@ -1202,7 +1113,6 @@ export const Input: React.FC<InputProps> & {
         onChange={onChange}
         onKeyDown={handleKeyDown}
         {...props}
-        placeholder={effectivePlaceholder}
       />
       {allowClear && value && (
         <span
@@ -1266,17 +1176,21 @@ Input.Search = ({ onSearch, enterButton, ...props }) => {
   );
 };
 
-Input.TextArea = ({ rows, style, ...props }) => {
-  const effectivePlaceholder = typeof props.placeholder === 'string'
-    ? props.placeholder.replace(/\s*\([tT][ùuỳ][yY]\s*[cC]họn\)/gi, '')
-    : props.placeholder;
+Input.TextArea = ({ rows, style, autoSize, onPressEnter, onKeyDown, ...props }: any) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && onPressEnter) {
+      onPressEnter(e);
+    }
+    onKeyDown && onKeyDown(e);
+  };
+
   return (
     <textarea
       className="ant-input"
       rows={rows}
+      onKeyDown={handleKeyDown}
       style={{ width: '100%', resize: 'vertical', minHeight: rows ? rows * 20 : 160, ...style }}
       {...props}
-      placeholder={effectivePlaceholder}
     />
   );
 };
@@ -1290,14 +1204,15 @@ export const InputNumber: React.FC<{
   onChange?: (val: number | null) => void;
   min?: number;
   max?: number;
-  step?: number | string;
-  addonAfter?: React.ReactNode;
+  step?: number;
+  precision?: number;
   suffix?: React.ReactNode;
+  prefix?: React.ReactNode;
   style?: React.CSSProperties;
   disabled?: boolean;
   placeholder?: string;
   className?: string;
-}> = ({ value, defaultValue, onChange, min, max, step, addonAfter, suffix, style, disabled, placeholder, className = '' }) => {
+}> = ({ value, defaultValue, onChange, min, max, step, precision, suffix, prefix, style, disabled, placeholder, className = '' }) => {
   const [internalVal, setInternalVal] = useState<number | null>(defaultValue ?? null);
   const currentVal = value !== undefined ? value : internalVal;
 
@@ -1322,22 +1237,19 @@ export const InputNumber: React.FC<{
       disabled={disabled}
       placeholder={placeholder}
       className={`ant-input ${className}`}
-      style={{ width: 90, ...style }}
+      style={{ width: prefix || suffix ? '100%' : 90, ...(prefix || suffix ? { border: 'none', outline: 'none', background: 'transparent' } : style) }}
       min={min}
       max={max}
       step={step}
     />
   );
 
-  if (addonAfter || suffix) {
+  if (prefix || suffix) {
     return (
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <div className={`ant-input-affix-wrapper ${disabled ? 'ant-input-affix-wrapper-disabled' : ''} ${className}`} style={{ width: 120, ...style }}>
+        {prefix && <span className="ant-input-prefix" style={{ marginRight: 6 }}>{prefix}</span>}
         {inputEl}
-        {(addonAfter || suffix) && (
-          <span style={{ fontSize: 12, color: '#64748B', fontWeight: 500 }}>
-            {addonAfter || suffix}
-          </span>
-        )}
+        {suffix && <span className="ant-input-suffix" style={{ marginLeft: 6 }}>{suffix}</span>}
       </div>
     );
   }
@@ -1348,8 +1260,8 @@ export const InputNumber: React.FC<{
 // ==========================================
 // 21. Select
 // ==========================================
-export const DownOutlined: React.FC<{ style?: React.CSSProperties }> = ({ style }) => (
-  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ transition: 'none', color: 'rgba(0, 0, 0, 0.25)', flexShrink: 0, ...style }}>
+export const DownOutlined = () => (
+  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ transition: 'none', color: 'rgba(0, 0, 0, 0.25)', flexShrink: 0 }}>
     <path d="M1.5 3.5L5 7L8.5 3.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
@@ -1357,6 +1269,7 @@ export const DownOutlined: React.FC<{ style?: React.CSSProperties }> = ({ style 
 interface SelectOption {
   label: React.ReactNode;
   value: any;
+  disabled?: boolean;
 }
 
 interface SelectProps {
@@ -1368,13 +1281,12 @@ interface SelectProps {
   style?: React.CSSProperties;
   disabled?: boolean;
   mode?: 'multiple' | 'tags';
-  maxTagCount?: number | 'responsive';
-  allowClear?: boolean;
   showSearch?: boolean;
   filterOption?: any;
+  notFoundContent?: React.ReactNode;
+  allowClear?: boolean;
   className?: string;
   size?: 'small' | 'middle' | 'large';
-  notFoundContent?: React.ReactNode;
 }
 
 export const Select: React.FC<SelectProps> = ({
@@ -1389,14 +1301,8 @@ export const Select: React.FC<SelectProps> = ({
   className = '',
   size = 'middle',
 }) => {
-  const [internalVal, setInternalVal] = useState<any>(defaultValue);
-
-  useEffect(() => {
-    setInternalVal(value);
-  }, [value]);
-
-  const resolvedValue = value !== undefined ? value : internalVal;
-
+  const [internalValue, setInternalValue] = useState<any>(defaultValue);
+  const activeValue = value !== undefined ? value : internalValue;
   const [open, setOpen] = useState(false);
   const [dropdownPosition, setDropdownPosition] = useState<{
     top: number;
@@ -1411,10 +1317,8 @@ export const Select: React.FC<SelectProps> = ({
   const ITEM_HEIGHT = size === 'small' ? 26 : size === 'large' ? 36 : 32;
   const triggerHeight = size === 'small' ? 24 : size === 'large' ? 40 : 32;
   const isMultiple = mode === 'multiple' || mode === 'tags';
-  const hasValue = resolvedValue !== undefined && resolvedValue !== null && resolvedValue !== '';
-  const values = isMultiple
-    ? (Array.isArray(resolvedValue) ? resolvedValue : (hasValue ? [resolvedValue] : []))
-    : (hasValue ? [resolvedValue] : []);
+  const hasValue = activeValue !== undefined && activeValue !== null && activeValue !== '';
+  const values = isMultiple ? (Array.isArray(activeValue) ? activeValue : (hasValue ? [activeValue] : [])) : (hasValue ? [activeValue] : []);
 
   const updatePosition = useCallback(() => {
     if (!containerRef.current) return;
@@ -1502,9 +1406,13 @@ export const Select: React.FC<SelectProps> = ({
     };
   }, [open, updatePosition]);
 
-  // Tự động cuộn đến item đã chọn khi dropdown mở
+  // Tự động cuộn đến item đã chọn khi dropdown mở và giữ menu trong viewport
   React.useLayoutEffect(() => {
     if (open && dropdownPosition && dropdownRef.current) {
+      const rect = dropdownRef.current.getBoundingClientRect();
+      if (rect.right > window.innerWidth - 8) {
+        dropdownRef.current.style.left = `${Math.max(8, window.innerWidth - rect.width - 8)}px`;
+      }
       const selectedElem = dropdownRef.current.querySelector('.ant-select-item-selected') as HTMLElement;
       if (selectedElem) {
         selectedElem.scrollIntoView({ block: 'nearest' });
@@ -1520,12 +1428,12 @@ export const Select: React.FC<SelectProps> = ({
       const nextValues = values.includes(val)
         ? values.filter(v => String(v) !== String(val))
         : [...values, val];
-      setInternalVal(nextValues);
+      if (value === undefined) setInternalValue(nextValues);
       onChange && onChange(nextValues);
     } else {
-      const isAlreadySelected = hasValue && String(resolvedValue) === String(val);
+      const isAlreadySelected = (activeValue !== undefined && activeValue !== null && activeValue !== '') && String(activeValue) === String(val);
       const nextVal = isAlreadySelected ? undefined : val;
-      setInternalVal(nextVal);
+      if (value === undefined) setInternalValue(nextVal);
       onChange && onChange(nextVal);
       closeSelectImmediately();
       setOpen(false);
@@ -1536,7 +1444,6 @@ export const Select: React.FC<SelectProps> = ({
     e.stopPropagation();
     if (disabled) return;
     const nextValues = values.filter(v => String(v) !== String(val));
-    setInternalVal(nextValues);
     onChange && onChange(nextValues);
   };
 
@@ -1569,7 +1476,7 @@ export const Select: React.FC<SelectProps> = ({
           )
         ) : (
           (() => {
-            const selectedOption = options.find(o => String(o.value) === String(resolvedValue));
+            const selectedOption = options.find(o => String(o.value) === String(value));
             return (
               <span 
                 className={selectedOption ? "ant-select-selection-item" : "ant-select-selection-placeholder"}
@@ -1603,7 +1510,9 @@ export const Select: React.FC<SelectProps> = ({
             position: 'fixed',
             top: `${dropdownPosition.top}px`,
             left: `${dropdownPosition.left}px`,
-            width: `${dropdownPosition.width}px`,
+            minWidth: `${dropdownPosition.width}px`,
+            width: 'max-content',
+            maxWidth: 'calc(100vw - 16px)',
             maxHeight: `${dropdownPosition.maxHeight}px`,
             overflowY: 'auto',
             overflowX: 'hidden',
@@ -1619,27 +1528,30 @@ export const Select: React.FC<SelectProps> = ({
         >
           {options.map((opt) => {
             const isSelected = values.some(v => String(v) === String(opt.value));
+            const isOptDisabled = !!opt.disabled;
             return (
               <div
                 key={String(opt.value)}
-                className={`ant-select-item ${isSelected ? 'ant-select-item-selected' : ''}`}
+                className={`ant-select-item ${isSelected ? 'ant-select-item-selected' : ''} ${isOptDisabled ? 'ant-select-item-disabled' : ''}`}
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  gap: 8,
                   height: ITEM_HEIGHT,
                   lineHeight: `${ITEM_HEIGHT}px`,
                   fontSize: size === 'small' ? '12px' : '14px',
                   padding: size === 'small' ? '0 8px' : '0 12px',
                   boxSizing: 'border-box',
-                  cursor: 'pointer'
+                  cursor: isOptDisabled ? 'not-allowed' : 'pointer',
+                  opacity: isOptDisabled ? 0.45 : 1,
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleSelect(opt.value);
+                  if (!isOptDisabled) handleSelect(opt.value);
                 }}
               >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', flex: 1, marginRight: 8 }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', flex: 1, minWidth: 0 }}>
                   {opt.label !== undefined ? opt.label : String(opt.value)}
                 </span>
                 {isSelected && (
@@ -1805,6 +1717,7 @@ export const CompactSelect: React.FC<Omit<SelectProps, 'mode' | 'showSearch' | '
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  gap: 8,
                   fontSize: size === 'small' ? 12 : 13,
                   padding: size === 'small' ? '3px 12px' : '4px 12px',
                   boxSizing: 'border-box',
@@ -1812,7 +1725,7 @@ export const CompactSelect: React.FC<Omit<SelectProps, 'mode' | 'showSearch' | '
                 }}
                 onClick={() => handleSelect(opt.value)}
               >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, marginRight: 8 }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', flex: 1, minWidth: 0 }}>
                   {opt.label !== undefined ? opt.label : String(opt.value)}
                 </span>
                 {isSelected && (
@@ -1833,7 +1746,19 @@ export const CompactSelect: React.FC<Omit<SelectProps, 'mode' | 'showSearch' | '
 };
 
 
-
+// ==========================================
+export const DatePicker: React.FC<{ value?: any; onChange?: (val: any) => void; style?: React.CSSProperties; disabled?: boolean }> = ({ value, onChange, style, disabled }) => {
+  return (
+    <input
+      type="date"
+      value={value ? String(value).split('T')[0] : ''}
+      onChange={(e) => onChange && onChange(e.target.value)}
+      disabled={disabled}
+      className="ant-input"
+      style={style}
+    />
+  );
+};
 
 // ==========================================
 // 23. Slider
@@ -1855,14 +1780,25 @@ export const Slider: React.FC<{ value?: number; onChange?: (val: number) => void
 // ==========================================
 // 24. ColorPicker
 // ==========================================
-export const ColorPicker: React.FC<{ value?: any; defaultValue?: any; onChange?: (val: any) => void; disabled?: boolean; style?: React.CSSProperties }> = ({ value, defaultValue, onChange, disabled, style }) => {
-  const effectiveVal = value ?? defaultValue ?? '#009688';
-  const hexVal = typeof effectiveVal === 'object' && effectiveVal?.toHexString ? effectiveVal.toHexString() : String(effectiveVal);
+export const ColorPicker: React.FC<{
+  value?: any;
+  defaultValue?: any;
+  onChange?: (val: any) => void;
+  disabled?: boolean;
+  style?: React.CSSProperties;
+}> = ({ value, defaultValue = '#009688', onChange, disabled, style }) => {
+  const [internalVal, setInternalVal] = useState<any>(defaultValue);
+  const activeVal = value !== undefined ? value : internalVal;
+  const hexVal = typeof activeVal === 'object' && activeVal?.toHexString ? activeVal.toHexString() : String(activeVal || '#009688');
   return (
     <input
       type="color"
       value={hexVal}
-      onChange={(e) => onChange && onChange({ toHexString: () => e.target.value, _hex: e.target.value })}
+      onChange={(e) => {
+        const next = { toHexString: () => e.target.value, _hex: e.target.value };
+        if (value === undefined) setInternalVal(e.target.value);
+        onChange && onChange(next);
+      }}
       disabled={disabled}
       style={{
         border: '1px solid var(--antd-border)',
@@ -1881,50 +1817,51 @@ export const ColorPicker: React.FC<{ value?: any; defaultValue?: any; onChange?:
 // ==========================================
 // 25. Card
 // ==========================================
-export interface CardComponent extends React.FC<any> {
-  Meta: React.FC<any>;
-}
-
-const CardBase: React.FC<any> = ({ title, extra, children, style, className = '', actions, cover, bodyStyle, styles }) => {
-  const mergedBodyStyle = { ...bodyStyle, ...(styles?.body || {}) };
-  return (
-    <div className={`ant-card ${className}`} style={style}>
-      {cover && <div className="ant-card-cover">{cover}</div>}
-      {(title || extra) && (
-        <div className="ant-card-head">
-          <div className="ant-card-head-title">{title}</div>
-          {extra && <div className="ant-card-extra">{extra}</div>}
-        </div>
-      )}
-      <div className="ant-card-body" style={mergedBodyStyle}>
-        {children}
-      </div>
-      {actions && (
-        <ul className="ant-card-actions" style={{ display: 'flex', listStyle: 'none', margin: 0, padding: 0, borderTop: '1px solid var(--antd-border)' }}>
-          {actions.map((act: any, idx: number) => (
-            <li key={idx} style={{ flex: 1, textAlign: 'center', padding: '12px 0', borderRight: idx < actions.length - 1 ? '1px solid var(--antd-border)' : 'none' }}>
-              {act}
-            </li>
-          ))}
-        </ul>
-      )}
+export const CardMeta: React.FC<{
+  avatar?: React.ReactNode;
+  title?: React.ReactNode;
+  description?: React.ReactNode;
+  style?: React.CSSProperties;
+  className?: string;
+}> = ({ avatar, title, description, style, className = '' }) => (
+  <div className={`ant-card-meta ${className}`} style={{ display: 'flex', gap: 12, ...style }}>
+    {avatar && <div className="ant-card-meta-avatar">{avatar}</div>}
+    <div className="ant-card-meta-detail" style={{ overflow: 'hidden', flex: 1 }}>
+      {title && <div className="ant-card-meta-title" style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{title}</div>}
+      {description && <div className="ant-card-meta-description" style={{ color: 'rgba(0,0,0,0.45)', fontSize: 13 }}>{description}</div>}
     </div>
-  );
-};
+  </div>
+);
 
-export const Card: CardComponent = Object.assign(CardBase, {
-  Meta: ({ avatar, title, description, style, className = '' }: any) => {
+export const Card: React.FC<any> & { Meta: typeof CardMeta } = Object.assign(
+  ({ title, extra, children, style, className = '', actions, cover, bodyStyle, styles }: any) => {
+    const mergedBodyStyle = { ...bodyStyle, ...(styles?.body || {}) };
     return (
-      <div className={`ant-card-meta ${className}`} style={{ display: 'flex', gap: 12, alignItems: 'center', ...style }}>
-        {avatar && <div className="ant-card-meta-avatar">{avatar}</div>}
-        <div className="ant-card-meta-detail" style={{ flex: 1, minWidth: 0 }}>
-          {title && <div className="ant-card-meta-title" style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{title}</div>}
-          {description && <div className="ant-card-meta-description" style={{ color: 'var(--antd-text-secondary)', fontSize: 13 }}>{description}</div>}
+      <div className={`ant-card ${className}`} style={style}>
+        {cover && <div className="ant-card-cover">{cover}</div>}
+        {(title || extra) && (
+          <div className="ant-card-head">
+            <div className="ant-card-head-title">{title}</div>
+            {extra && <div className="ant-card-extra">{extra}</div>}
+          </div>
+        )}
+        <div className="ant-card-body" style={mergedBodyStyle}>
+          {children}
         </div>
+        {actions && (
+          <ul className="ant-card-actions" style={{ display: 'flex', listStyle: 'none', margin: 0, padding: 0, borderTop: '1px solid var(--antd-border)' }}>
+            {actions.map((act: any, idx: number) => (
+              <li key={idx} style={{ flex: 1, textAlign: 'center', padding: '12px 0', borderRight: idx < actions.length - 1 ? '1px solid var(--antd-border)' : 'none' }}>
+                {act}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     );
-  }
-});
+  },
+  { Meta: CardMeta }
+);
 
 // ==========================================
 // 26. Form & Form.Item
@@ -1932,8 +1869,7 @@ export const Card: CardComponent = Object.assign(CardBase, {
 const FormContext = createContext<{
   values: any;
   setFieldValue: (name: string, value: any) => void;
-  isSubmitting?: boolean;
-}>({ values: {}, setFieldValue: () => { }, isSubmitting: false });
+}>({ values: {}, setFieldValue: () => { } });
 
 class FormStore {
   private values: any = {};
@@ -1949,17 +1885,8 @@ class FormStore {
     return this.values;
   }
 
-  getFieldValue(name: string) {
-    return this.values ? this.values[name] : undefined;
-  }
-
   setFieldsValue(newValues: any) {
     this.values = { ...this.values, ...newValues };
-    this.notify();
-  }
-
-  setFieldValue(name: string, value: any) {
-    this.values = { ...this.values, [name]: value };
     this.notify();
   }
 
@@ -2007,8 +1934,6 @@ export const Form: React.FC<any> & { Item: React.FC<any>; useForm: typeof useFor
 }) => {
   const [localForm] = useForm();
   const form = formProp || localForm;
-  const modalCtx = useContext(ModalContext);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [, forceUpdate] = useState({});
   useEffect(() => {
@@ -2021,35 +1946,14 @@ export const Form: React.FC<any> & { Item: React.FC<any>; useForm: typeof useFor
     form.setFieldsValue({ [name]: value });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting || modalCtx?.isModalLoading) return;
-    setIsSubmitting(true);
-    if (modalCtx?.setModalLoading) modalCtx.setModalLoading(true);
-    try {
-      if (onFinish) {
-        const res = onFinish(form.getFieldsValue());
-        if (res instanceof Promise) {
-          await res;
-        }
-      }
-    } finally {
-      setIsSubmitting(false);
-      if (modalCtx?.setModalLoading) modalCtx.setModalLoading(false);
-    }
+    onFinish && onFinish(form.getFieldsValue());
   };
 
   return (
-    <FormContext.Provider value={{ values: form.getFieldsValue(), setFieldValue, isSubmitting: isSubmitting || Boolean(modalCtx?.isModalLoading) }}>
-      <form
-        onSubmit={handleSubmit}
-        autoComplete={autoComplete}
-        className={`ant-form ant-form-${layout || 'horizontal'}`}
-        style={{
-          ...style,
-          pointerEvents: (isSubmitting || modalCtx?.isModalLoading) ? 'none' : 'auto',
-        }}
-      >
+    <FormContext.Provider value={{ values: form.getFieldsValue(), setFieldValue }}>
+      <form onSubmit={handleSubmit} autoComplete={autoComplete} className={`ant-form ant-form-${layout || 'horizontal'}`} style={style}>
         {children}
       </form>
     </FormContext.Provider>
@@ -2058,26 +1962,21 @@ export const Form: React.FC<any> & { Item: React.FC<any>; useForm: typeof useFor
 
 Form.useForm = useForm;
 
-Form.Item = ({ name, label, rules, valuePropName = 'value', children, style, autoCode = false }) => {
+Form.Item = ({ name, label, rules, initialValue, valuePropName = 'value', noStyle, children, style }) => {
   const { values, setFieldValue } = useContext(FormContext);
-  const formChild = React.isValidElement(children) ? children as React.ReactElement<any> : null;
-  const isTextInput = formChild?.type === Input || formChild?.type === Input.TextArea;
-  const isAutoGeneratedCode = typeof name === 'string' && isTextInput && isSystemGeneratedCodeField(name, autoCode);
 
   useEffect(() => {
-    if (!isAutoGeneratedCode || !name || values[name]) return;
-    setFieldValue(name, createSystemCode(name, label));
-  }, [isAutoGeneratedCode, label, name, setFieldValue, values, values[name]]);
+    if (name && initialValue !== undefined && values[name] === undefined) {
+      setFieldValue(name, initialValue);
+    }
+  }, [name]);
 
   let child: React.ReactNode = children;
-  if (name && formChild) {
-    const childVal = values[name];
+  if (name && React.isValidElement(children)) {
+    const childVal = values[name] !== undefined ? values[name] : initialValue;
     const childProps: any = {
-      [valuePropName]: childVal !== undefined ? childVal : '',
-      readOnly: isAutoGeneratedCode || formChild.props.readOnly,
-      title: isAutoGeneratedCode ? 'Mã do hệ thống tự tạo và không thể chỉnh sửa.' : formChild.props.title,
+      [valuePropName]: childVal !== undefined ? childVal : (valuePropName === 'checked' ? false : ''),
       onChange: (e: any) => {
-        if (isAutoGeneratedCode) return;
         let newVal = e;
         if (e && e.target) {
           if (e.target.type === 'checkbox') {
@@ -2087,30 +1986,16 @@ Form.Item = ({ name, label, rules, valuePropName = 'value', children, style, aut
           }
         }
         setFieldValue(name, newVal);
-        if (formChild.props.onChange) {
-          formChild.props.onChange(e);
+        if ((children.props as any)?.onChange) {
+          (children.props as any).onChange(e);
         }
       }
     };
-    child = React.cloneElement(formChild, childProps);
+    child = React.cloneElement(children as React.ReactElement<any>, childProps);
   }
 
-  const childVal = name ? values[name] : undefined;
-  const isRequired = rules?.some((r: any) => r?.required);
-  const isFilled = childVal !== undefined && childVal !== null && String(childVal).trim() !== '';
-
-  let labelNode = label;
-  if (typeof label === 'string') {
-    const hasAsterisk = isRequired || label.includes('*');
-    const cleanText = label.replace(/\s*\*\s*$/, '').trim();
-    labelNode = (
-      <>
-        {cleanText}
-        {hasAsterisk && !isFilled && (
-          <span style={{ color: '#EF4444', marginLeft: 4, fontWeight: 700 }}>*</span>
-        )}
-      </>
-    );
+  if (noStyle) {
+    return <>{child}</>;
   }
 
   return (
@@ -2118,7 +2003,7 @@ Form.Item = ({ name, label, rules, valuePropName = 'value', children, style, aut
       <div className="ant-form-item-row">
         {label && (
           <div className="ant-form-item-label">
-            <label>{labelNode}</label>
+            <label>{label}</label>
           </div>
         )}
         <div className="ant-form-item-control">
@@ -2228,9 +2113,9 @@ export interface TableProps<T = any> {
   style?: React.CSSProperties;
   locale?: any;
   size?: 'large' | 'middle' | 'small';
+  scroll?: { x?: number | string | true; y?: number | string };
   onRow?: (record: T, index?: number) => React.HTMLAttributes<any>;
   rowClassName?: (record: T, index: number) => string;
-  scroll?: { x?: number | string; y?: number | string };
 }
 
 export function Table<T = any>({
@@ -2246,7 +2131,6 @@ export function Table<T = any>({
   size = 'small',
   onRow,
   rowClassName,
-  scroll,
 }: TableProps<T>) {
   const [sortColumnKey, setSortColumnKey] = useState<string | null>(null);
   const [sortOrder, setSortOrder] = useState<'ascend' | 'descend' | null>(null);
@@ -2257,6 +2141,7 @@ export function Table<T = any>({
   const filterDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!openFilterColumnKey) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (filterDropdownRef.current && !filterDropdownRef.current.contains(e.target as Node)) {
         setOpenFilterColumnKey(null);
@@ -2264,7 +2149,7 @@ export function Table<T = any>({
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+  }, [openFilterColumnKey]);
 
   const getRowKey = (record: any, index: number) => {
     if (typeof rowKey === 'function') return rowKey(record, index);
@@ -2401,24 +2286,19 @@ export function Table<T = any>({
     </svg>
   );
 
-  const tableMinWidth = scroll?.x && scroll.x !== 'max-content' ? scroll.x : '100%';
-
   return (
-    <div
-      className={`ant-table-wrapper ${sizeClass} ${className}`}
-      style={{ ...style, width: '100%', maxWidth: '100%', minWidth: 0 }}
-    >
+    <div className={`ant-table-wrapper ${sizeClass} ${className}`} style={style}>
       <div className="ant-spin-nested-loading">
         <div className="ant-spin-container">
           <Spin spinning={!!loading}>
             <div className="ant-table">
               <div className="ant-table-container">
-                <div className="ant-table-content" style={{ overflowX: 'auto', overflowY: scroll?.y ? 'auto' : undefined, maxHeight: scroll?.y, width: '100%', maxWidth: '100%', minWidth: 0 }}>
-                  <table style={{ width: '100%', minWidth: tableMinWidth, borderCollapse: 'separate', borderSpacing: 0 }}>
+                <div className="ant-table-content" style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead className="ant-table-thead">
                       <tr>
                         {rowSelection && (
-                          <th className="ant-table-selection-column" style={{ width: rowSelection.columnWidth || 28, minWidth: rowSelection.columnWidth || 28, padding: '8px 2px 8px 8px', textAlign: 'center', borderBottom: '1px solid var(--antd-border, #E0E0E0)' }}>
+                          <th className="ant-table-selection-column" style={{ width: 32, padding: 8, textAlign: 'center' }}>
                             <Checkbox checked={isAllSelected} onChange={(e) => handleSelectAll(e, pageData)} />
                           </th>
                         )}
@@ -2436,8 +2316,17 @@ export function Table<T = any>({
                             tooltipText = 'Nhấp để sắp xếp tăng dần';
                           }
 
+                          const align = col.align || 'left';
+                          const justify = align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'space-between';
+
                           const headerContent = (
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', position: 'relative' }}>
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: justify,
+                              width: '100%',
+                              position: 'relative'
+                            }}>
                               {col.sorter ? (
                                 <Tooltip title={tooltipText}>
                                   <span
@@ -2456,7 +2345,7 @@ export function Table<T = any>({
                               )}
 
                               {hasFilter && (
-                                <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                                <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', marginLeft: align === 'right' ? 6 : 0 }}>
                                   <span
                                     className="ant-table-filter-trigger"
                                     style={{
@@ -2485,20 +2374,23 @@ export function Table<T = any>({
                             </div>
                           );
 
-                          const padLeft = (idx === 0 && rowSelection) ? '4px' : undefined;
+                          const colWidth = typeof col.width === 'number' ? `${col.width}px` : col.width;
+                          const colMinWidth = typeof col.minWidth === 'number' ? `${col.minWidth}px` : col.minWidth;
+                          const colMaxWidth = typeof col.maxWidth === 'number' ? `${col.maxWidth}px` : col.maxWidth;
 
                           return (
                             <th
                               key={colKey}
+                              className={col.className || ''}
                               style={{
-                                width: col.width,
-                                minWidth: col.width,
-                                textAlign: 'left',
+                                textAlign: align,
                                 background: 'var(--color-bg-sub, #f5f5f5)',
-                                borderBottom: '1px solid var(--antd-border, #E0E0E0)',
+                                borderBottom: '1px solid var(--antd-border)',
                                 padding: size === 'small' ? '4px 8px' : size === 'middle' ? '12px 12px' : '16px 16px',
-                                paddingLeft: padLeft || (size === 'small' ? 8 : 12),
-                                whiteSpace: 'nowrap',
+                                ...(colWidth ? { width: colWidth } : {}),
+                                ...(colMinWidth || colWidth ? { minWidth: colMinWidth || colWidth } : {}),
+                                ...(colMaxWidth ? { maxWidth: colMaxWidth } : {}),
+                                ...col.headerStyle,
                               }}
                             >
                               {headerContent}
@@ -2513,18 +2405,19 @@ export function Table<T = any>({
                         const key = getRowKey(record, absIdx);
                         const isSelected = rowSelection && (rowSelection.selectedRowKeys || []).includes(key);
                         const rowProps = onRow ? onRow(record, absIdx) : {};
+
                         const customRowClass = rowClassName ? rowClassName(record, absIdx) : '';
-                        const cellBorderBottom = recordIdx === pageData.length - 1 ? 'none' : '1px solid var(--antd-border, #E0E0E0)';
 
                         return (
                           <tr
                             key={key}
                             data-row-key={key}
                             className={`ant-table-row ${isSelected ? 'ant-table-row-selected' : ''} ${customRowClass}`}
+                            style={{ borderBottom: '1px solid var(--antd-border)' }}
                             {...rowProps}
                           >
                             {rowSelection && (
-                              <td className="ant-table-selection-column" style={{ width: rowSelection.columnWidth || 28, minWidth: rowSelection.columnWidth || 28, padding: '8px 2px 8px 8px', textAlign: 'center', borderBottom: cellBorderBottom }}>
+                              <td className="ant-table-selection-column" style={{ padding: 8, textAlign: 'center' }}>
                                 <Checkbox
                                   checked={isSelected}
                                   onChange={(e) => handleSelectOne(record, absIdx, e.target.checked)}
@@ -2533,17 +2426,22 @@ export function Table<T = any>({
                             )}
                             {columns.map((col: any, colIdx: number) => {
                               const text = col.dataIndex ? record[col.dataIndex] : undefined;
-                              const padLeft = (colIdx === 0 && rowSelection) ? '4px' : undefined;
+                              const align = col.align || 'left';
+                              const colWidth = typeof col.width === 'number' ? `${col.width}px` : col.width;
+                              const colMinWidth = typeof col.minWidth === 'number' ? `${col.minWidth}px` : col.minWidth;
+                              const colMaxWidth = typeof col.maxWidth === 'number' ? `${col.maxWidth}px` : col.maxWidth;
                               return (
                                 <td
                                   key={col.key || col.dataIndex || colIdx}
+                                  className={col.className || ''}
                                   style={{
-                                    width: col.width,
-                                    minWidth: col.width,
+                                    textAlign: align,
                                     padding: size === 'small' ? '4px 8px' : size === 'middle' ? '12px 12px' : '16px 16px',
-                                    paddingLeft: padLeft || (size === 'small' ? 8 : 12),
-                                    borderBottom: cellBorderBottom,
-                                    whiteSpace: 'nowrap',
+                                    ...(colWidth ? { width: colWidth } : {}),
+                                    ...(colMinWidth || colWidth ? { minWidth: colMinWidth || colWidth } : {}),
+                                    ...(colMaxWidth ? { maxWidth: colMaxWidth } : {}),
+                                    ...(col.ellipsis ? { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : {}),
+                                    ...col.cellStyle,
                                   }}
                                 >
                                   {col.render ? col.render(text, record, absIdx) : text}
@@ -2554,8 +2452,8 @@ export function Table<T = any>({
                         );
                       })}
                       {pageData.length === 0 && (
-                        <tr className="ant-table-placeholder" style={{ background: 'transparent' }}>
-                          <td colSpan={columns.length + (rowSelection ? 1 : 0)} style={{ textAlign: 'center', padding: 24, borderBottom: 'none', background: 'transparent' }}>
+                        <tr className="ant-table-placeholder">
+                          <td colSpan={columns.length + (rowSelection ? 1 : 0)} style={{ textAlign: 'center', padding: 24 }}>
                             <Empty />
                           </td>
                         </tr>
@@ -2590,156 +2488,66 @@ export function Table<T = any>({
 // ==========================================
 // 28. Modal
 // ==========================================
-type ModalComponent = React.FC<any> & {
-  confirm: (config: any) => void;
-  success: (config: any) => void;
-  info: (config: any) => void;
-  error: (config: any) => void;
-  warning: (config: any) => void;
-};
-
-export const Modal: ModalComponent = ({
+const BaseModal: React.FC<any> = ({
   title,
   open,
   visible,
   onOk,
   onCancel,
   confirmLoading,
-  loading,
-  maskClosable = false,
   okText = 'OK',
-  cancelText = 'Hủy',
+  cancelText = 'Cancel',
   width = 520,
   children,
   footer,
   closable = true,
   closeIcon,
   bodyStyle,
-  style,
-  styles,
-  centered,
-  className = '',
+  className,
 }) => {
   const isOpen = open !== undefined ? open : visible;
-  const [internalLoading, setInternalLoading] = useState(false);
-  const isBusy = Boolean(confirmLoading || loading || internalLoading);
-  const { shouldRender, animClass, overlayRef } = useOverlayAnimation(!!isOpen, 220);
+  const { shouldRender, animClass, overlayRef } = useOverlayAnimation(!!isOpen, 150);
 
-  // 100% dialogs must strictly be closed by clicking the 'X' button or explicit action buttons.
-  // Escape key and backdrop clicks are disabled.
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCancel && onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onCancel]);
 
   if (!shouldRender) return null;
 
-  const topOffset = style?.top !== undefined ? style.top : undefined;
-  const isCentered = centered !== undefined ? centered : (topOffset === undefined);
-  const hasExistingDialog = typeof document !== 'undefined' && Boolean(
-    document.querySelectorAll('.ant-modal-root').length > 1,
-  );
-
-  const handleOkClick = async (e: any) => {
-    if (isBusy) return;
-    if (onOk) {
-      setInternalLoading(true);
-      try {
-        const res = onOk(e);
-        if (res instanceof Promise) {
-          await res;
-        }
-      } finally {
-        setInternalLoading(false);
-      }
-    }
-  };
-
-  return createPortal(
-    <div
-      className="ant-modal-root"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 10000,
-        pointerEvents: isBusy ? 'all' : 'auto',
-      }}
-    >
+  return (
+    <div className="ant-modal-root" style={{ position: 'fixed', inset: 0, zIndex: 1000 }}>
       <div
         className={`ant-modal-mask ${animClass === 'enter' ? 'k-mask-enter' : 'k-mask-exit'}`}
-        style={{
-          position: 'fixed',
-          inset: 0,
-          background: hasExistingDialog ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.5)',
-          zIndex: 10000,
-          cursor: isBusy ? 'wait' : 'default',
-        }}
+        onClick={onCancel}
+        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1000 }}
       />
-      <div
-        className="ant-modal-wrap"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          overflowY: 'auto',
-          outline: 0,
-          zIndex: 10001,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: '24px 16px',
-          boxSizing: 'border-box',
-        }}
-      >
+      <div className="ant-modal-wrap" style={{ position: 'fixed', inset: 0, overflow: 'auto', outline: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div
           ref={overlayRef}
-          className={`ant-modal ${animClass === 'enter' ? 'k-modal-enter' : 'k-modal-exit'} ${className}`}
+          className={`ant-modal ${animClass === 'enter' ? 'k-modal-enter' : 'k-modal-exit'} ${className || ''}`}
           style={{
             width,
-            maxWidth: 'calc(100vw - 24px)',
-            margin: 'auto',
             background: '#fff',
             borderRadius: 8,
-            boxShadow: 'var(--antd-shadow-base, 0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12))',
+            boxShadow: 'var(--antd-shadow-base)',
             position: 'relative',
             display: 'flex',
             flexDirection: 'column',
-            maxHeight: 'calc(100vh - 48px)',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            zIndex: 10002,
-            overflow: 'visible',
-            ...style,
-            top: undefined,
+            maxHeight: '90vh',
           }}
-          onClick={(e) => e.stopPropagation()}
         >
-          {/* Busy Loading Overlay (Blocks interaction & shows progress) */}
-          {isBusy && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                background: 'rgba(255, 255, 255, 0.88)',
-                zIndex: 10020,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 12,
-                borderRadius: 8,
-                backdropFilter: 'blur(3px)',
-                cursor: 'wait',
-                pointerEvents: 'all',
-              }}
-            >
-              <Spin size="large" tip="Đang lưu dữ liệu, vui lòng chờ..." />
-            </div>
-          )}
-
-          {closable !== false && !isBusy && (
+          {closable !== false && (
             <button
               type="button"
               className="ant-modal-close custom-modal-close"
-              onClick={(e) => {
-                e.stopPropagation();
-                onCancel && onCancel();
-              }}
+              onClick={onCancel}
               aria-label="Close"
               style={{ position: 'absolute', top: -11, right: -11 }}
             >
@@ -2755,74 +2563,34 @@ export const Modal: ModalComponent = ({
           )}
 
           {title && (
-            <div
-              className="ant-modal-header"
-              style={{
-                padding: '8px 8px 0px 8px',
-                fontWeight: 600,
-                fontSize: 15,
-                lineHeight: '22px',
-                borderBottom: 'none',
-                ...(styles?.header || {}),
-              }}
-            >
-              <div className="ant-modal-title" style={{ color: styles?.header?.color || 'var(--antd-text)', fontSize: 15, fontWeight: 600, lineHeight: '22px' }}>{title}</div>
+            <div className="ant-modal-header" style={{ padding: '16px 16px 0 16px', fontWeight: 600, fontSize: 16 }}>
+              <div className="ant-modal-title" style={{ color: 'var(--antd-text)', fontSize: 16, fontWeight: 600 }}>{title}</div>
             </div>
           )}
 
-          <div
-            className="ant-modal-body"
-            style={{
-              padding: 8,
-              overflowY: bodyStyle?.overflowY !== undefined ? bodyStyle.overflowY : 'auto',
-              overflowX: 'hidden',
-              flex: 1,
-              color: 'var(--antd-text)',
-              fontSize: 14,
-              minWidth: 0,
-              boxSizing: 'border-box',
-              pointerEvents: isBusy ? 'none' : 'auto',
-              ...bodyStyle,
-              ...(styles?.body || {}),
-            }}
-          >
-            <ModalContext.Provider value={{ setModalLoading: setInternalLoading, isModalLoading: isBusy }}>
-              {children}
-            </ModalContext.Provider>
+          <div className="ant-modal-body" style={{ padding: '16px', overflowY: 'auto', flex: 1, color: 'var(--antd-text)', fontSize: 14, ...bodyStyle }}>
+            {children}
           </div>
 
           {footer !== null && (
-            <div
-              className="ant-modal-footer"
-              style={{
-                padding: '0px 8px 8px 8px',
-                textAlign: 'right',
-                display: 'flex',
-                justifyContent: 'flex-end',
-                flexWrap: 'wrap',
-                gap: 8,
-                borderTop: 'none',
-                ...(styles?.footer || {}),
-              }}
-            >
+            <div className="ant-modal-footer" style={{ padding: '0 16px 16px 16px', textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
               {footer !== undefined ? (
                 footer
               ) : (
                 <>
-                  <Button disabled={isBusy} onClick={onCancel}>{cancelText}</Button>
-                  <Button type="primary" loading={isBusy} disabled={isBusy} onClick={handleOkClick}>{okText}</Button>
+                  <Button onClick={onCancel}>{cancelText}</Button>
+                  <Button type="primary" loading={confirmLoading} onClick={onOk}>{okText}</Button>
                 </>
               )}
             </div>
           )}
         </div>
       </div>
-    </div>,
-    document.body
+    </div>
   );
 };
 
-Modal.confirm = (config: any) => {
+export const Modal: React.FC<any> & { confirm: (config: any) => void } = Object.assign(BaseModal, { confirm: (config: any) => {
   const container = document.createElement('div');
   document.body.appendChild(container);
 
@@ -2857,12 +2625,7 @@ Modal.confirm = (config: any) => {
 
   const root = createRoot(container);
   root.render(<ConfirmModalWrapper />);
-};
-
-Modal.success = (config: any) => Modal.confirm({ ...config, okText: config.okText || 'Đồng ý', cancelText: null });
-Modal.info = (config: any) => Modal.confirm({ ...config, okText: config.okText || 'Đồng ý', cancelText: null });
-Modal.error = (config: any) => Modal.confirm({ ...config, okText: config.okText || 'Đóng', cancelText: null });
-Modal.warning = (config: any) => Modal.confirm({ ...config, okText: config.okText || 'Đồng ý', cancelText: null });
+} });
 
 // ==========================================
 // 29. Tooltip
@@ -2871,7 +2634,6 @@ export const Tooltip: React.FC<any> = ({ title, children, placement = 'top', ove
   const [visible, setVisible] = useState(false);
   const [coords, setCoords] = useState({ top: 0, left: 0 });
   const triggerRef = useRef<HTMLDivElement>(null);
-  const tooltipRef = useRef<HTMLDivElement>(null);
   const { shouldRender, animClass } = useOverlayAnimation(visible, 100);
 
   const updateCoords = () => {
@@ -2895,14 +2657,6 @@ export const Tooltip: React.FC<any> = ({ title, children, placement = 'top', ove
         left = rect.right + scrollX;
       }
 
-      // Clamp left coordinate so it never overflows offscreen left or right
-      const tooltipWidth = tooltipRef.current ? tooltipRef.current.offsetWidth : 100;
-      const minLeft = scrollX + tooltipWidth / 2 + 10;
-      const maxLeft = scrollX + window.innerWidth - tooltipWidth / 2 - 10;
-      if (placement === 'top' || placement === 'bottom') {
-        left = Math.max(minLeft, Math.min(maxLeft, left));
-      }
-
       setCoords({ top, left });
     }
   };
@@ -2910,11 +2664,9 @@ export const Tooltip: React.FC<any> = ({ title, children, placement = 'top', ove
   useEffect(() => {
     if (visible) {
       updateCoords();
-      const timer = setTimeout(updateCoords, 0);
       window.addEventListener('scroll', updateCoords, true);
       window.addEventListener('resize', updateCoords);
       return () => {
-        clearTimeout(timer);
         window.removeEventListener('scroll', updateCoords, true);
         window.removeEventListener('resize', updateCoords);
       };
@@ -2923,7 +2675,6 @@ export const Tooltip: React.FC<any> = ({ title, children, placement = 'top', ove
 
   const tooltipElement = shouldRender && title && createPortal(
     <div
-      ref={tooltipRef}
       className={`ant-tooltip ${animClass === 'enter' ? 'k-tooltip-enter' : 'k-tooltip-exit'}`}
       style={{
         position: 'absolute',
@@ -2940,16 +2691,13 @@ export const Tooltip: React.FC<any> = ({ title, children, placement = 'top', ove
         marginLeft: placement === 'left' ? -8 : placement === 'right' ? 8 : 0,
         background: 'rgba(0,0,0,0.85)',
         color: '#fff',
-        padding: '5px 9px',
+        padding: '6px 10px',
         borderRadius: 4,
         fontSize: 12,
         whiteSpace: 'nowrap',
         zIndex: 2000,
         boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
         pointerEvents: 'none',
-        maxWidth: 'calc(100vw - 20px)',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
         ...overlayStyle
       }}
     >
@@ -2964,7 +2712,6 @@ export const Tooltip: React.FC<any> = ({ title, children, placement = 'top', ove
       style={{ position: 'relative', display: 'inline-block', ...style }}
       onMouseEnter={() => setVisible(true)}
       onMouseLeave={() => setVisible(false)}
-      onClick={() => setVisible(false)}
     >
       {children}
       {tooltipElement}
@@ -2975,28 +2722,27 @@ export const Tooltip: React.FC<any> = ({ title, children, placement = 'top', ove
 // ==========================================
 // 30. Drawer
 // ==========================================
-export const Drawer: React.FC<any> = ({ title, open, onClose, width = 378, children, footer, mask = false }) => {
+export const Drawer: React.FC<any> = ({ title, open, onClose, width = 378, children, footer }) => {
   const { shouldRender, animClass, overlayRef } = useOverlayAnimation(!!open, 220);
 
-  // 100% dialogs/drawers must strictly be closed by clicking the 'X' button or explicit action buttons.
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose && onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
 
   if (!shouldRender) return null;
 
   return (
-    <div className="ant-drawer-root" style={{ position: 'fixed', inset: 0, zIndex: 10000, pointerEvents: 'none' }}>
-      {mask && (
-        <div
-          className={`ant-drawer-mask ${animClass === 'enter' ? 'k-mask-enter' : 'k-mask-exit'}`}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.2)',
-            zIndex: 10000,
-            pointerEvents: 'auto',
-          }}
-          onClick={onClose}
-        />
-      )}
+    <div className="ant-drawer-root" style={{ position: 'fixed', inset: 0, zIndex: 1000 }}>
+      <div
+        className={`ant-drawer-mask ${animClass === 'enter' ? 'k-mask-enter' : 'k-mask-exit'}`}
+        onClick={onClose}
+        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1000 }}
+      />
       <div
         ref={overlayRef}
         className={`ant-drawer-content-wrapper ${animClass === 'enter' ? 'k-drawer-enter' : 'k-drawer-exit'}`}
@@ -3006,18 +2752,14 @@ export const Drawer: React.FC<any> = ({ title, open, onClose, width = 378, child
           right: 0,
           bottom: 0,
           width,
-          maxWidth: '100vw',
           background: '#fff',
-          zIndex: 10001,
-          boxShadow: '-6px 0 24px rgba(0, 0, 0, 0.12)',
+          zIndex: 1000,
+          boxShadow: '-6px 0 16px rgba(0, 0, 0, 0.08)',
           display: 'flex',
           flexDirection: 'column',
-          minWidth: 0,
-          boxSizing: 'border-box',
-          pointerEvents: 'auto',
         }}
       >
-        <div className="ant-drawer-header" style={{ padding: '16px 24px', borderBottom: '1px solid var(--antd-border, #E2E8F0)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="ant-drawer-header" style={{ padding: '16px 24px', borderBottom: '1px solid var(--antd-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div className="ant-drawer-title" style={{ fontWeight: 600, fontSize: 16 }}>{title}</div>
           <button
             type="button"
@@ -3031,11 +2773,11 @@ export const Drawer: React.FC<any> = ({ title, open, onClose, width = 378, child
             </svg>
           </button>
         </div>
-        <div className="ant-drawer-body" style={{ flex: 1, padding: '20px 24px 28px 24px', overflowY: 'auto', overflowX: 'hidden', minWidth: 0 }}>
+        <div className="ant-drawer-body" style={{ flex: 1, padding: 24, overflowY: 'auto' }}>
           {children}
         </div>
         {footer && (
-          <div className="ant-drawer-footer" style={{ padding: '14px 24px 20px 24px', borderTop: '1px solid var(--antd-border, #E2E8F0)', background: '#fff' }}>
+          <div className="ant-drawer-footer" style={{ padding: '10px 24px', borderTop: '1px solid var(--antd-border)', background: '#fff' }}>
             {footer}
           </div>
         )}
@@ -3158,6 +2900,7 @@ export const Popconfirm: React.FC<any> = ({
   }, [open]);
 
   useEffect(() => {
+    if (!open) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (
         triggerRef.current && !triggerRef.current.contains(e.target as Node) &&
@@ -3168,7 +2911,7 @@ export const Popconfirm: React.FC<any> = ({
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+  }, [open]);
 
   const popoverElement = shouldRenderPopconfirm && createPortal(
     <div
@@ -3207,7 +2950,7 @@ export const Popconfirm: React.FC<any> = ({
       >
         <div className="ant-popover-inner-content">
           <div style={{ display: 'flex', gap: 8, alignItems: 'start', fontSize: 14 }}>
-            <WarningFilled style={{ color: 'var(--antd-warning)', fontSize: 16, marginTop: 2, flexShrink: 0 }} />
+            <span style={{ color: 'var(--antd-warning)', fontWeight: 'bold' }}>⚠</span>
             <div style={{ color: 'var(--antd-text)', wordBreak: 'break-word', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: '1.4' }}>{title}</div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
@@ -3292,41 +3035,8 @@ export const Skeleton: React.FC<any> = ({ active, children, loading = true }) =>
 };
 
 // ==========================================
-export interface ListItemComponent extends React.FC<any> {
-  Meta: React.FC<any>;
-}
-
-export interface ListComponent extends React.FC<any> {
-  Item: ListItemComponent;
-}
-
-const ListBase: React.FC<any> = ({ dataSource = [], renderItem, header, footer, style }) => {
-  return (
-    <div className="ant-list" style={style}>
-      {header && <div className="ant-list-header" style={{ padding: '12px 24px', borderBottom: '1px solid var(--antd-border)' }}>{header}</div>}
-      <div className="ant-list-items">
-        {dataSource.map((item: any, idx: number) => renderItem(item, idx))}
-      </div>
-      {footer && <div className="ant-list-footer" style={{ padding: '12px 24px', borderTop: '1px solid var(--antd-border)' }}>{footer}</div>}
-    </div>
-  );
-};
-
-const ListItemBase: React.FC<any> = ({ children, actions, style }) => {
-  return (
-    <div className="ant-list-item" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 24px', borderBottom: '1px solid var(--antd-border)', ...style }}>
-      <div className="ant-list-item-content" style={{ flex: 1 }}>{children}</div>
-      {actions && (
-        <ul className="ant-list-item-action" style={{ display: 'flex', listStyle: 'none', margin: 0, padding: 0, gap: 16 }}>
-          {actions.map((act: any, idx: number) => (
-            <li key={idx}>{act}</li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-};
-
+// 33. List & List.Item & Meta
+// ==========================================
 const ListItemMeta: React.FC<any> = ({ avatar, title, description }) => {
   return (
     <div className="ant-list-item-meta" style={{ display: 'flex', gap: 16, alignItems: 'start' }}>
@@ -3339,8 +3049,48 @@ const ListItemMeta: React.FC<any> = ({ avatar, title, description }) => {
   );
 };
 
-const ListItem: ListItemComponent = Object.assign(ListItemBase, { Meta: ListItemMeta });
-export const List: ListComponent = Object.assign(ListBase, { Item: ListItem });
+export interface ListItemComponent extends React.FC<any> {
+  Meta: typeof ListItemMeta;
+}
+
+const ListItem: ListItemComponent = Object.assign(
+  (({ children, actions, style }: any) => {
+    return (
+      <div className="ant-list-item" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 24px', borderBottom: '1px solid var(--antd-border)', ...style }}>
+        <div className="ant-list-item-content" style={{ flex: 1 }}>{children}</div>
+        {actions && (
+          <ul className="ant-list-item-action" style={{ display: 'flex', listStyle: 'none', margin: 0, padding: 0, gap: 16 }}>
+            {actions.map((act: any, idx: number) => (
+              <li key={idx}>{act}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }) as any,
+  { Meta: ListItemMeta }
+);
+
+export const List: React.FC<any> & { Item: ListItemComponent } = Object.assign(
+  (({ dataSource = [], renderItem, header, footer, style }: any) => {
+    return (
+      <div className="ant-list" style={style}>
+        {header && <div className="ant-list-header" style={{ padding: '12px 24px', borderBottom: '1px solid var(--antd-border)' }}>{header}</div>}
+        <div className="ant-list-items">
+          {dataSource.map((item: any, idx: number) => {
+            const rendered = renderItem(item, idx);
+            if (React.isValidElement(rendered) && rendered.key == null) {
+              return React.cloneElement(rendered, { key: item.id || item.key || idx });
+            }
+            return rendered;
+          })}
+        </div>
+        {footer && <div className="ant-list-footer" style={{ padding: '12px 24px', borderTop: '1px solid var(--antd-border)' }}>{footer}</div>}
+      </div>
+    );
+  }) as any,
+  { Item: ListItem }
+);
 
 // ==========================================
 // 34. Breadcrumb
@@ -3461,7 +3211,7 @@ export const Tree: React.FC<any> = ({
 // ==========================================
 // 36. Segmented
 // ==========================================
-export const Segmented: React.FC<any> = ({ options = [], value, onChange, style }) => {
+export const Segmented: React.FC<any> = ({ options = [], value, onChange }) => {
   const [localVal, setLocalVal] = useState(options[0]);
   const currentVal = value !== undefined ? value : localVal;
 
@@ -3471,22 +3221,7 @@ export const Segmented: React.FC<any> = ({ options = [], value, onChange, style 
   };
 
   return (
-    <div
-      className="ant-segmented"
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        height: 28,
-        padding: 2,
-        background: 'rgba(0, 0, 0, 0.06)',
-        borderRadius: 6,
-        gap: 2,
-        boxSizing: 'border-box',
-        flexShrink: 0,
-        userSelect: 'none',
-        ...style,
-      }}
-    >
+    <div className="ant-segmented" style={{ display: 'inline-flex', padding: 2, background: 'rgba(0,0,0,0.05)', borderRadius: 6, gap: 2 }}>
       {options.map((opt: any) => {
         const val = typeof opt === 'object' ? opt.value : opt;
         const label = typeof opt === 'object' ? opt.label : opt;
@@ -3494,28 +3229,16 @@ export const Segmented: React.FC<any> = ({ options = [], value, onChange, style 
         return (
           <div
             key={String(val)}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleSelect(val);
-            }}
+            onClick={() => handleSelect(val)}
             style={{
-              height: 24,
-              padding: '0 10px',
+              padding: '4px 12px',
               borderRadius: 4,
               cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 5,
-              background: isSelected ? '#FFFFFF' : 'transparent',
-              boxShadow: isSelected ? '0 1px 3px rgba(0, 0, 0, 0.12)' : 'none',
-              fontWeight: isSelected ? 500 : 400,
-              fontSize: 12.5,
-              color: isSelected ? '#1E293B' : '#64748B',
-              boxSizing: 'border-box',
-              flexShrink: 0,
-              userSelect: 'none',
-              transition: 'background-color 0.12s ease, box-shadow 0.12s ease, color 0.12s ease',
+              background: isSelected ? '#fff' : 'transparent',
+              boxShadow: isSelected ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+              fontWeight: isSelected ? 500 : 'normal',
+              fontSize: 13,
+              transition: 'all 0.15s',
             }}
           >
             {label}
@@ -3529,94 +3252,39 @@ export const Segmented: React.FC<any> = ({ options = [], value, onChange, style 
 // ==========================================
 // 37. AutoComplete
 // ==========================================
-export const AutoComplete: React.FC<any> = ({
-  options = [],
-  value,
-  onChange,
-  onSelect,
-  onBlur,
-  placeholder,
-  style,
-  children,
-  bordered,
-  ...props
-}) => {
+export const AutoComplete: React.FC<any> = ({ options = [], value, onChange, placeholder, style }) => {
   const [open, setOpen] = useState(false);
   const [filtered, setFiltered] = useState(options);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (value) {
-      const valStr = String(value).toLowerCase();
-      const matched = options.filter((opt: any) => {
-        const str = String(typeof opt === 'object' && opt.value !== undefined ? opt.value : opt).toLowerCase();
-        return str.includes(valStr);
-      });
-      setFiltered(matched.length > 0 ? matched : options);
-    } else {
-      setFiltered(options);
-    }
-  }, [options, value]);
-
   const { shouldRender: shouldRenderAuto, animClass: autoAnimClass, overlayRef: autoOverlayRef } = useOverlayAnimation(open && filtered.length > 0, 130);
 
   useEffect(() => {
+    if (!open) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
-        onBlur && onBlur(e);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [onBlur]);
+  }, [open]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     onChange && onChange(val);
-    const matched = options.filter((opt: any) => {
-      const str = String(typeof opt === 'object' && opt.value !== undefined ? opt.value : opt).toLowerCase();
-      return str.includes(val.toLowerCase());
-    });
-    setFiltered(matched.length > 0 ? matched : options);
+    const matched = options.filter((opt: any) => String(opt.value).toLowerCase().includes(val.toLowerCase()));
+    setFiltered(matched);
     setOpen(true);
   };
 
-  const handleOptionSelect = (optVal: any) => {
-    if (onSelect) onSelect(optVal);
-    if (onChange) onChange(optVal);
-    setOpen(false);
-  };
-
   return (
-    <div ref={containerRef} style={{ position: 'relative', width: '100%', display: 'flex', alignItems: 'center', height: '100%', ...style }}>
-      {children ? (
-        React.isValidElement(children) ? (
-          React.cloneElement(children as React.ReactElement<any>, {
-            value: value !== undefined ? value : (children as React.ReactElement<any>).props.value,
-            onChange: (e: any) => {
-              handleInputChange(e);
-              (children as React.ReactElement<any>).props.onChange && (children as React.ReactElement<any>).props.onChange(e);
-            },
-            onFocus: (e: any) => {
-              setOpen(true);
-              (children as React.ReactElement<any>).props.onFocus && (children as React.ReactElement<any>).props.onFocus(e);
-            },
-          })
-        ) : (
-          children
-        )
-      ) : (
-        <Input
-          value={value}
-          onChange={handleInputChange}
-          onFocus={() => setOpen(true)}
-          placeholder={placeholder}
-          bordered={bordered}
-          style={bordered === false ? { border: 'none', background: 'transparent', boxShadow: 'none', padding: 0 } : undefined}
-          {...props}
-        />
-      )}
+    <div ref={containerRef} style={{ position: 'relative', width: '100%', ...style }}>
+      <Input
+        value={value}
+        onChange={handleInputChange}
+        onFocus={() => setOpen(true)}
+        placeholder={placeholder}
+      />
       {shouldRenderAuto && (
         <div
           ref={autoOverlayRef}
@@ -3626,7 +3294,6 @@ export const AutoComplete: React.FC<any> = ({
             top: '100%',
             left: 0,
             right: 0,
-            marginTop: 4,
             background: '#fff',
             border: '1px solid var(--antd-border)',
             borderRadius: 4,
@@ -3637,38 +3304,20 @@ export const AutoComplete: React.FC<any> = ({
             transformOrigin: 'top center',
           }}
         >
-          {filtered.map((opt: any) => {
-            const optVal = typeof opt === 'object' && opt.value !== undefined ? opt.value : opt;
-            const optLabel = typeof opt === 'object' && opt.label !== undefined ? opt.label : optVal;
-            return (
-              <div
-                key={String(optVal)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  handleOptionSelect(optVal);
-                }}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  handleOptionSelect(optVal);
-                }}
-                style={{
-                  padding: '8px 12px',
-                  cursor: 'pointer',
-                  fontSize: 13,
-                  color: '#212121',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = '#f5f5f5')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-              >
-                <span>{optLabel}</span>
-              </div>
-            );
-          })}
+          {filtered.map((opt: any) => (
+            <div
+              key={opt.value}
+              onClick={() => {
+                onChange && onChange(opt.value);
+                setOpen(false);
+              }}
+              style={{ padding: '8px 12px', cursor: 'pointer' }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = '#f5f5f5')}
+              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+            >
+              {opt.value}
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -3699,7 +3348,7 @@ export const Timeline: React.FC<any> = ({ items = [] }) => {
 // ==========================================
 // 39. Tabs
 // ==========================================
-export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPosition = 'top', style, hideHeader }) => {
+export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPosition = 'top', style, hideHeader, className = '' }) => {
   const [localActiveKey, setLocalActiveKey] = useState(items[0]?.key);
   const currentKey = activeKey !== undefined ? activeKey : localActiveKey;
   const listRef = useRef<HTMLDivElement>(null);
@@ -3712,8 +3361,10 @@ export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPositi
   };
 
   const isLeft = tabPosition === 'left';
+  const hasChildren = items.some((tab: any) => tab && tab.children !== undefined);
 
   useEffect(() => {
+    if (hideHeader) return;
     const updateInk = () => {
       const activeEl = listRef.current?.querySelector('.ant-tabs-tab-active') as HTMLElement;
       if (activeEl) {
@@ -3747,22 +3398,24 @@ export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPositi
     };
 
     updateInk();
-    const timer = setTimeout(updateInk, 0); // extra layout recalculation pass
-
+    const timer = setTimeout(updateInk, 50);
     window.addEventListener('resize', updateInk);
     return () => {
       clearTimeout(timer);
       window.removeEventListener('resize', updateInk);
     };
-  }, [currentKey, isLeft, items]);
+  }, [currentKey, isLeft, hideHeader, items.length]);
 
   return (
     <div
-      className={`ant-tabs ant-tabs-${tabPosition}`}
+      className={`ant-tabs ant-tabs-${tabPosition} ${className}`.trim()}
       style={{
         display: isLeft ? 'flex' : hideHeader ? 'flex' : 'block',
         flexDirection: hideHeader ? 'column' : isLeft ? 'row' : undefined,
-        height: hideHeader ? '100%' : undefined,
+        height: hideHeader ? '100%' : isLeft ? (style?.height || '100%') : undefined,
+        minHeight: isLeft ? 0 : undefined,
+        maxHeight: isLeft ? '100%' : undefined,
+        overflow: isLeft ? 'hidden' : undefined,
         ...style
       }}
     >
@@ -3773,21 +3426,33 @@ export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPositi
             display: 'flex',
             flexDirection: isLeft ? 'column' : 'row',
             borderBottom: 'none',
-            borderRight: 'none',
-            paddingBottom: 0,
-            paddingRight: isLeft ? 12 : 0,
+            borderRight: isLeft ? '1px solid #f0f0f0' : 'none',
+            paddingBottom: isLeft ? 8 : (hasChildren ? 8 : 0),
+            paddingRight: isLeft ? 6 : 0,
             marginRight: isLeft ? 16 : 0,
+            width: isLeft ? 190 : undefined,
+            minWidth: isLeft ? 190 : undefined,
+            maxWidth: isLeft ? 190 : undefined,
+            flexShrink: isLeft ? 0 : undefined,
+            boxSizing: 'border-box',
+            height: isLeft ? '100%' : undefined,
+            minHeight: isLeft ? 0 : undefined,
+            maxHeight: isLeft ? '100%' : undefined,
+            overflowY: isLeft ? 'auto' : undefined,
+            overflowX: 'hidden',
           }}
         >
-          <div className="ant-tabs-nav-wrap">
+          <div className="ant-tabs-nav-wrap" style={isLeft ? { width: '100%', minHeight: 0 } : undefined}>
             <div
               ref={listRef}
               className="ant-tabs-nav-list"
               style={{
                 display: 'flex',
-                gap: 8,
+                gap: isLeft ? 2 : 8,
                 flexDirection: isLeft ? 'column' : 'row',
                 position: 'relative',
+                width: isLeft ? '100%' : undefined,
+                minHeight: isLeft ? 0 : undefined,
               }}
             >
               {items.map((tab: any) => {
@@ -3798,8 +3463,36 @@ export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPositi
                     key={tab.key}
                     onClick={() => !tab.disabled && handleTabClick(tab.key)}
                     className={`ant-tabs-tab ${isActive ? 'ant-tabs-tab-active' : ''} ${tab.disabled ? 'ant-tabs-tab-disabled' : ''}`}
+                    style={isLeft ? {
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      padding: '6px 10px',
+                      borderRadius: 4,
+                      background: 'transparent',
+                      cursor: tab.disabled ? 'not-allowed' : 'pointer',
+                      transition: 'all 0.15s ease',
+                    } : undefined}
                   >
-                    <button type="button" disabled={tab.disabled} role="tab" className="ant-tabs-tab-btn" style={{ background: 'transparent', border: 'none', cursor: tab.disabled ? 'not-allowed' : 'pointer', outline: 'none' }}>
+                    <button
+                      type="button"
+                      disabled={tab.disabled}
+                      role="tab"
+                      className="ant-tabs-tab-btn"
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        cursor: tab.disabled ? 'not-allowed' : 'pointer',
+                        outline: 'none',
+                        width: isLeft ? '100%' : undefined,
+                        textAlign: isLeft ? 'left' : undefined,
+                        whiteSpace: isLeft ? 'nowrap' : undefined,
+                        overflow: isLeft ? 'hidden' : undefined,
+                        textOverflow: isLeft ? 'ellipsis' : undefined,
+                        color: isActive ? 'var(--antd-primary, #009688)' : undefined,
+                        fontWeight: isActive ? 600 : 400,
+                        fontSize: isLeft ? 13 : undefined,
+                      }}
+                    >
                       {tab.label}
                     </button>
                   </div>
@@ -3810,9 +3503,34 @@ export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPositi
           </div>
         </div>
       )}
-      {Boolean(items.find((tab: any) => tab && tab.key === currentKey)?.children) && (
-        <div className="ant-tabs-content-holder" style={hideHeader ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : undefined}>
-          <div className="ant-tabs-content" style={{ flex: 1, minHeight: 0, padding: hideHeader ? 0 : '6px 0', ...(hideHeader ? { display: 'flex', flexDirection: 'column', height: '100%' } : {}) }}>
+      {hasChildren && (
+        <div
+          className="ant-tabs-content-holder"
+          style={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            height: isLeft ? '100%' : undefined,
+            maxHeight: isLeft ? '100%' : undefined,
+            overflowY: isLeft ? 'auto' : undefined,
+            overflowX: isLeft ? 'hidden' : undefined,
+            ...(hideHeader ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : {}),
+          }}
+        >
+          <div
+            className="ant-tabs-content"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              padding: hideHeader ? 0 : isLeft ? '0' : '6px 0',
+              display: 'flex',
+              flexDirection: 'column',
+              ...(hideHeader ? { height: '100%' } : {}),
+            }}
+          >
             {items.find((tab: any) => tab && tab.key === currentKey)?.children}
           </div>
         </div>
@@ -3824,1014 +3542,31 @@ export const Tabs: React.FC<any> = ({ items = [], activeKey, onChange, tabPositi
 // ==========================================
 // 40. Upload
 // ==========================================
-export type FileUploadDialogProps = {
-  open: boolean;
-  onClose: () => void;
-  onSelect: (files: File[]) => void | Promise<void>;
-  title?: string;
-  accept?: string;
-  multiple?: boolean;
-  confirmText?: string;
-};
-
-interface FileExplorerItem {
-  key: string;
-  name: string;
-  type: 'dir' | 'file';
-  size: string;
-  modified: string;
-  owner?: string;
-  group?: string;
-  permission?: string;
-  mime?: string;
-  nativeFile?: File;
+export interface UploadProps {
+  [key: string]: any;
 }
+export const Upload: React.FC<UploadProps> = ({ children, customRequest, onChange, beforeUpload, maxCount }) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-const DEFAULT_FS_EXPLORER: Record<string, FileExplorerItem[]> = {
-  '/': [],
-};
-
-export const FileUploadDialog: React.FC<FileUploadDialogProps> = ({
-  open,
-  onClose,
-  onSelect,
-  title = 'Chọn tệp để tải lên',
-  accept,
-  multiple = true,
-  confirmText = 'Chọn tệp',
-}) => {
-  const localInputRef = useRef<HTMLInputElement>(null);
-  const [path, setPath] = useState<string[]>(['/']);
-  const [pathIds, setPathIds] = useState<Array<string | null>>([null]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
-  const [selectedItems, setSelectedItems] = useState<FileExplorerItem[]>([]);
-  const [submitting, setSubmitting] = useState(false);
-  const [fs, setFs] = useState<Record<string, FileExplorerItem[]>>(DEFAULT_FS_EXPLORER);
-  const [isVirtualEmployeeRoot, setIsVirtualEmployeeRoot] = useState(false);
-  const [virtualRootLabel, setVirtualRootLabel] = useState('');
-  const [isEditingPath, setIsEditingPath] = useState(false);
-  const [pathInput, setPathInput] = useState('');
-
-  const currentPathStr = path.length === 1 ? '/' : '/' + path.slice(1).join('/');
-  const currentDisplayPath = currentPathStr;
-  const currentDirectoryId = pathIds[pathIds.length - 1] || null;
-
-  const loadDirectory = React.useCallback(async (directoryId: string | null, pathKey: string) => {
-    try {
-      const res = await filesApi.list(directoryId, false);
-      const payload = res.data;
-      const listed: FileExplorerItem[] = (payload?.data || []).map((node: any) => ({
-        key: node.id,
-        name: node.name,
-        type: node.type,
-        size: node.type === 'dir' ? '—' : formatFileSize(node.sizeBytes),
-        modified: node.modified,
-        owner: node.owner,
-        group: node.group,
-        permission: node.permission,
-        mime: node.mime,
-      }));
-      setFs(prev => ({ ...prev, [pathKey]: listed }));
-      if (!directoryId && payload?.context) {
-        setIsVirtualEmployeeRoot(payload.context.isVirtualEmployeeRoot);
-        setVirtualRootLabel(payload.context.rootLabel || '');
-        setPathIds(prev => prev.length === 1 && prev[0] === null ? [payload.context.parentId] : prev);
-      }
-    } catch (err) {}
-  }, []);
-
-  useEffect(() => {
-    if (open) {
-      setSelectedItems([]);
-      setSearchQuery('');
-      setPath(['/']);
-      setPathIds([null]);
-      void loadDirectory(null, '/');
-    }
-  }, [open, loadDirectory]);
-
-  const currentEntries = fs[currentPathStr] || [];
-
-  const filteredEntries = React.useMemo(() => {
-    let list = currentEntries;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter(item => (item.name || '').toLowerCase().includes(q));
-    }
-    if (accept && accept.trim() && accept !== '*/*') {
-      const exts = accept.split(',').map(e => e.trim().toLowerCase());
-      list = list.filter(item => {
-        if (item.type === 'dir') return true;
-        const name = (item.name || '').toLowerCase();
-        return exts.some(ext => {
-          if (ext.startsWith('.')) return name.endsWith(ext);
-          if (ext.includes('/*')) {
-            const group = ext.replace('/*', '');
-            if (group === 'image') return name.match(/\.(png|jpe?g|gif|webp|svg|bmp|tiff?|avif|heic|heif|ico)$/i);
-            if (group === 'video') return name.match(/\.(mp4|mkv|webm|avi)$/i);
-            if (group === 'audio') return name.match(/\.(mp3|wav|ogg|m4a)$/i);
-          }
-          return false;
-        });
-      });
-    }
-    return list;
-  }, [currentEntries, searchQuery, accept]);
-
-  const handleSelectAll = (checked: boolean) => {
-    const selectable = filteredEntries.filter(i => i.type === 'file');
-    if (!checked) {
-      setSelectedItems(prev => prev.filter(s => !selectable.some(i => i.key === s.key)));
-    } else {
-      setSelectedItems(prev => {
-        const remaining = selectable.filter(i => !prev.some(s => s.key === i.key));
-        return [...prev, ...remaining];
-      });
-    }
-  };
-
-  const handleOpenDir = (dirItem: FileExplorerItem) => {
-    const newPathStr = path.length === 1 ? '/' + dirItem.name : '/' + path.slice(1).join('/') + '/' + dirItem.name;
-    setPath(prev => [...prev, dirItem.name]);
-    setPathIds(prev => [...prev, dirItem.key]);
-    setSearchQuery('');
-    void loadDirectory(dirItem.key, newPathStr);
-  };
-
-  const handleBreadcrumbClick = (i: number) => {
-    const newPath = path.slice(0, i + 1);
-    const newPathIds = pathIds.slice(0, i + 1);
-    setPath(newPath);
-    setPathIds(newPathIds);
-    setSearchQuery('');
-    const targetPathStr = i === 0 ? '/' : '/' + newPath.slice(1).join('/');
-    const targetDirId = newPathIds[newPathIds.length - 1] || null;
-    void loadDirectory(targetDirId, targetPathStr);
-  };
-
-  const handleGoBack = () => {
-    if (path.length > 1) {
-      const newPath = path.slice(0, -1);
-      const newPathIds = pathIds.slice(0, -1);
-      setPath(newPath);
-      setPathIds(newPathIds);
-      setSearchQuery('');
-      const targetPathStr = newPath.length === 1 ? '/' : '/' + newPath.slice(1).join('/');
-      const targetDirId = newPathIds[newPathIds.length - 1] || null;
-      void loadDirectory(targetDirId, targetPathStr);
-    }
-  };
-
-  const handlePathInputSubmit = (inputVal: string) => {
-    setIsEditingPath(false);
-    const trimmed = (inputVal || '').trim();
-    if (!trimmed || trimmed === '/') {
-      setPath(['/']);
-      setPathIds([null]);
-      setSearchQuery('');
-      void loadDirectory(null, '/');
-      return;
-    }
-
-    const parts = trimmed.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
-    if (parts.length === 0) {
-      setPath(['/']);
-      setPathIds([null]);
-      setSearchQuery('');
-      void loadDirectory(null, '/');
-      return;
-    }
-
-    let currentKey: string | null = null;
-    const newPath = ['/'];
-    const newPathIds: Array<string | null> = [null];
-
-    for (let idx = 0; idx < parts.length; idx++) {
-      const partName = parts[idx];
-      const checkPathStr = idx === 0 ? '/' : '/' + parts.slice(0, idx).join('/');
-      const dirEntries = fs[checkPathStr] || [];
-      const found = dirEntries.find(d => d.type === 'dir' && (d.name || '').toLowerCase() === (partName || '').toLowerCase());
-      if (found) {
-        newPath.push(found.name);
-        newPathIds.push(found.key);
-        currentKey = found.key;
-      } else {
-        newPath.push(partName);
-        newPathIds.push(null);
-      }
-    }
-
-    setPath(newPath);
-    setPathIds(newPathIds);
-    setSearchQuery('');
-    const finalPathStr = '/' + parts.join('/');
-    void loadDirectory(currentKey, finalPathStr);
-  };
-
-  const handleToggleSelect = (item: FileExplorerItem) => {
-    if (item.type === 'dir') {
-      handleOpenDir(item);
-      return;
-    }
-    if (multiple) {
-      const exists = selectedItems.some(i => i.key === item.key);
-      if (exists) {
-        setSelectedItems(selectedItems.filter(i => i.key !== item.key));
-      } else {
-        setSelectedItems([...selectedItems, item]);
-      }
-    } else {
-      setSelectedItems([item]);
-    }
-  };
-
-  const [isDialogDragging, setIsDialogDragging] = useState(false);
-  const dialogDragCounterRef = useRef(0);
-
-  const handleDialogDragEnter = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dialogDragCounterRef.current += 1;
-    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
-      setIsDialogDragging(true);
-    }
-  };
-
-  const handleDialogDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  const handleDialogDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dialogDragCounterRef.current -= 1;
-    if (dialogDragCounterRef.current === 0) {
-      setIsDialogDragging(false);
-    }
-  };
-
-  const handleDialogDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDialogDragging(false);
-    dialogDragCounterRef.current = 0;
-
-    const files = Array.from(e.dataTransfer.files || []);
-    if (files.length === 0) return;
-
-    const newItems: FileExplorerItem[] = files.map(file => {
-      return {
-        key: `local-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-        name: file.name,
-        type: 'file',
-        size: formatFileSize(file.size),
-        modified: new Date().toLocaleString('vi-VN', { hour12: false }),
-        owner: 'user.local',
-        group: 'users',
-        permission: '-rw-r--r--',
-        mime: file.type || undefined,
-        nativeFile: file,
-      };
-    });
-
-    if (multiple) {
-      setSelectedItems(prev => [...prev, ...newItems]);
-    } else {
-      setSelectedItems([newItems[0]]);
-    }
-  };
-
-  const handleLocalFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
-    const newItems: FileExplorerItem[] = files.map(file => {
-      return {
-        key: `local-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-        name: file.name,
-        type: 'file',
-        size: formatFileSize(file.size),
-        modified: new Date().toLocaleString('vi-VN', { hour12: false }),
-        owner: 'user.local',
-        group: 'users',
-        permission: '-rw-r--r--',
-        mime: file.type || undefined,
-        nativeFile: file,
-      };
-    });
-
-    if (multiple) {
-      setSelectedItems(prev => [...prev, ...newItems]);
-    } else {
-      setSelectedItems([newItems[0]]);
-    }
-    if (localInputRef.current) localInputRef.current.value = '';
-  };
-
-  const handleConfirm = async () => {
-    if (!selectedItems.length || submitting) return;
-    setSubmitting(true);
-    try {
-      const resolvedFiles: File[] = [];
-      for (const item of selectedItems) {
-        if (item.nativeFile) {
-          resolvedFiles.push(item.nativeFile);
-        } else {
-          try {
-            const res = await filesApi.download(item.key);
-            const blob = res.data;
-            const mime = item.mime || blob.type || 'application/octet-stream';
-            const file = new File([blob], item.name, { type: mime, lastModified: Date.now() });
-            resolvedFiles.push(file);
-          } catch {
-            const mime = item.mime || (
-              item.name.endsWith('.pdf') ? 'application/pdf'
-              : item.name.match(/\.docx?$/i) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-              : item.name.match(/\.xlsx?$/i) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-              : item.name.match(/\.(png|jpe?g|webp|gif)$/i) ? 'image/jpeg'
-              : 'text/plain'
-            );
-            const dummyContent = `Tài liệu: ${item.name}\nKích thước: ${item.size}\nNgày tạo: ${item.modified}`;
-            const blob = new Blob([dummyContent], { type: mime });
-            const file = new File([blob], item.name, { type: mime, lastModified: Date.now() });
-            resolvedFiles.push(file);
-          }
-        }
-      }
-      await onSelect(resolvedFiles);
-      onClose();
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const allFilesSelected = filteredEntries.filter(i => i.type === 'file').length > 0 &&
-    filteredEntries.filter(i => i.type === 'file').every(i => selectedItems.some(s => s.key === i.key));
-
-  return (
-    <Modal
-      open={open}
-      title={
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 600, color: '#1E293B' }}>
-          <FolderOutlined style={{ color: '#0078d4', fontSize: 18 }} />
-          <span>{title}</span>
-        </div>
-      }
-      width="95vw"
-      style={{ top: 20, maxWidth: '1400px' }}
-      onCancel={onClose}
-      bodyStyle={{ padding: 0, height: '70vh', minHeight: '540px', display: 'flex', flexDirection: 'column', overflowY: 'hidden' }}
-      footer={
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '4px 0' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden', flex: 1, marginRight: 16 }}>
-            <span style={{ fontSize: 13, color: '#475569', fontWeight: 500, whiteSpace: 'nowrap' }}>
-              {selectedItems.length ? `Đã chọn (${selectedItems.length}):` : 'Chưa chọn tệp nào'}
-            </span>
-            <div style={{ display: 'flex', gap: 6, overflowX: 'auto', maxWidth: '65vw' }}>
-              {selectedItems.map(item => (
-                <span
-                  key={item.key}
-                  style={{
-                    fontSize: 12,
-                    background: '#CCE8FF',
-                    color: '#005A9E',
-                    border: '1px solid #99D1FF',
-                    borderRadius: 4,
-                    padding: '2px 8px',
-                    whiteSpace: 'nowrap',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
-                >
-                  <span style={{ fontWeight: 500 }}>{item.name}</span>
-                  <span style={{ color: '#64748B', fontSize: 11 }}>({item.size})</span>
-                  <span
-                    style={{ cursor: 'pointer', fontWeight: 'bold', fontSize: 14, color: '#D13438', marginLeft: 2 }}
-                    onClick={() => setSelectedItems(selectedItems.filter(i => i.key !== item.key))}
-                  >
-                    ×
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-            <Button onClick={onClose}>Hủy</Button>
-            <Button
-              type="primary"
-              disabled={!selectedItems.length || submitting}
-              loading={submitting}
-              onClick={() => void handleConfirm()}
-              style={{ background: '#0078d4' }}
-            >
-              {confirmText}{selectedItems.length ? ` (${selectedItems.length})` : ''}
-            </Button>
-          </div>
-        </div>
-      }
-    >
-      <input
-        ref={localInputRef}
-        type="file"
-        accept={accept}
-        multiple={multiple}
-        style={{ display: 'none' }}
-        onChange={handleLocalFileChange}
-      />
-
-      <div
-        className="win11-frame"
-        onDragEnter={handleDialogDragEnter}
-        onDragOver={handleDialogDragOver}
-        onDragLeave={handleDialogDragLeave}
-        onDrop={handleDialogDrop}
-        style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', height: '100%', border: 'none', borderRadius: 0, position: 'relative' }}
-      >
-        {/* Drag & Drop Visual Overlay */}
-        {isDialogDragging && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              zIndex: 1000,
-              background: 'rgba(224, 242, 241, 0.92)',
-              backdropFilter: 'blur(3px)',
-              border: '2px dashed #009688',
-              borderRadius: '6px',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 12,
-              pointerEvents: 'none',
-            }}
-          >
-            <div
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: '50%',
-                background: '#FFFFFF',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 4px 14px rgba(0, 150, 136, 0.25)',
-              }}
-            >
-              <UploadOutlined style={{ fontSize: 32, color: '#009688' }} />
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <p style={{ fontSize: 15, fontWeight: 700, color: '#00796B', margin: '0 0 4px 0' }}>
-                Thả tệp tin vào đây để tự động thêm & chọn
-              </p>
-              <p style={{ fontSize: 12.5, color: '#004D40', margin: 0 }}>
-                Hỗ trợ chọn nhiều tệp tin cùng lúc
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Command Bar - 100% Identical to Files.tsx */}
-        <div className="win11-cmd-bar">
-          <div className="win11-cmd-group">
-            <Dropdown
-              menu={{
-                items: [
-                  {
-                    key: 'new-file',
-                    icon: <FileTextOutlined style={{ color: '#0F6CBD', fontSize: 15 }} />,
-                    label: 'Tệp tin trống',
-                    onClick: () => {
-                      const key = `file-${Date.now()}`;
-                      const newItem: FileExplorerItem = {
-                        key,
-                        name: 'Tep_Tin_Moi.txt',
-                        type: 'file',
-                        size: '0 KB',
-                        modified: new Date().toLocaleString('vi-VN', { hour12: false }),
-                        owner: 'admin.minh',
-                        group: 'legal',
-                        permission: '644',
-                        mime: 'text/plain',
-                      };
-                      setFs(prev => ({
-                        ...prev,
-                        [currentPathStr]: [...(prev[currentPathStr] || []), newItem],
-                      }));
-                      setSelectedItems([newItem]);
-                    },
-                  },
-                  {
-                    key: 'new-folder',
-                    icon: <FolderOutlined style={{ color: '#FF9800', fontSize: 15 }} />,
-                    label: 'Thư mục',
-                    onClick: () => {
-                      const key = `dir-${Date.now()}`;
-                      const newItem: FileExplorerItem = {
-                        key,
-                        name: 'Thu_Muc_Moi',
-                        type: 'dir',
-                        size: '0 MB',
-                        modified: new Date().toLocaleString('vi-VN', { hour12: false }),
-                        owner: 'admin.minh',
-                        group: 'legal',
-                        permission: '755',
-                      };
-                      setFs(prev => ({
-                        ...prev,
-                        [currentPathStr]: [...(prev[currentPathStr] || []), newItem],
-                      }));
-                    },
-                  },
-                  { type: 'divider' as const },
-                  {
-                    key: 'upload-file',
-                    icon: <UploadOutlined style={{ color: '#009688', fontSize: 15 }} />,
-                    label: 'Tải lên',
-                    onClick: () => localInputRef.current?.click(),
-                  },
-                ],
-              }}
-              placement="bottomLeft"
-            >
-              <button className="win11-cmd-btn">
-                <PlusOutlined style={{ color: '#0078d4' }} /> Mới
-              </button>
-            </Dropdown>
-          </div>
-          <div className="win11-cmd-group">
-            <button className="win11-cmd-btn disabled"><ScissorOutlined /> Cắt</button>
-            <button className="win11-cmd-btn disabled"><CopyOutlined /> Sao chép</button>
-            <button className="win11-cmd-btn disabled"><SnippetsOutlined /> Dán</button>
-          </div>
-          <div className="win11-cmd-group">
-            <button className="win11-cmd-btn disabled"><EditOutlined /> Đổi tên</button>
-            <button className="win11-cmd-btn disabled"><DeleteOutlined style={{ color: '#d13438' }} /> Xóa</button>
-          </div>
-          <div className="win11-cmd-group" style={{ borderRight: 'none', marginLeft: 'auto' }}>
-            <button className="win11-cmd-btn"><EyeOutlined style={{ color: '#0078d4' }} /> Hiển thị</button>
-            <Segmented
-              options={[
-                { label: <><UnorderedListOutlined /> Danh sách</>, value: 'list' },
-                { label: <><AppstoreOutlined /> Lưới</>, value: 'grid' },
-              ]}
-              value={viewMode}
-              onChange={(v) => setViewMode(v as 'list' | 'grid')}
-            />
-          </div>
-        </div>
-
-        {/* Address Bar - 100% Identical to Files.tsx */}
-        <div className="win11-address-bar">
-          <button className="win11-nav-btn" onClick={handleGoBack} disabled={path.length <= 1} title="Quay lại"><ArrowLeftOutlined /></button>
-          <button className="win11-nav-btn" disabled><ArrowRightOutlined /></button>
-
-          <div
-            className="win11-path-container"
-            style={{ cursor: 'text', flex: 1, display: 'flex', alignItems: 'center' }}
-            onClick={() => {
-              setPathInput(currentDisplayPath);
-              setIsEditingPath(true);
-            }}
-          >
-            {isEditingPath ? (
-              <div style={{ display: 'flex', alignItems: 'center', width: '100%', height: '100%' }}>
-                <FolderOutlined style={{ color: '#FF9800', marginRight: 8, flexShrink: 0 }} />
-                <input
-                  autoFocus
-                  value={pathInput}
-                  onChange={e => setPathInput(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') handlePathInputSubmit(pathInput);
-                    else if (e.key === 'Escape') setIsEditingPath(false);
-                  }}
-                  onBlur={() => handlePathInputSubmit(pathInput)}
-                  style={{
-                    padding: 0,
-                    background: 'transparent',
-                    border: 'none',
-                    outline: 'none',
-                    boxShadow: 'none',
-                    height: '100%',
-                    fontSize: 13,
-                    color: '#202020',
-                    width: '100%',
-                  }}
-                />
-              </div>
-            ) : (
-              <>
-                <FolderOutlined style={{ color: '#FF9800', marginRight: 8, flexShrink: 0 }} />
-                <div style={{ display: 'flex', alignItems: 'center', height: '100%', overflow: 'hidden', whiteSpace: 'nowrap', minWidth: 0 }}>
-                  {path.map((p, i) => (
-                    <React.Fragment key={i}>
-                      <span
-                        className="win11-breadcrumb-item"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleBreadcrumbClick(i);
-                        }}
-                        style={{ cursor: 'pointer', padding: '2px 4px', borderRadius: 4 }}
-                      >
-                        {i === 0 ? '/' : p}
-                      </span>
-                      <span className="win11-breadcrumb-separator" style={{ margin: '0 4px', color: '#94A3B8' }}>
-                        &gt;
-                      </span>
-                    </React.Fragment>
-                  ))}
-                </div>
-                <div
-                  style={{ flex: 1, height: '100%', cursor: 'text' }}
-                  onClick={() => {
-                    setPathInput(currentDisplayPath);
-                    setIsEditingPath(true);
-                  }}
-                />
-              </>
-            )}
-          </div>
-
-          <input
-            type="text"
-            className="win11-search-input"
-            placeholder="Tìm kiếm..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            style={{ paddingLeft: 8, outline: 'none' }}
-          />
-        </div>
-
-        {/* Main Content Area */}
-        <div className="win11-main" style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-          {filteredEntries.length === 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#94A3B8', gap: 10 }}>
-              <FolderOutlined style={{ fontSize: 52, color: '#CBD5E1' }} />
-              <span style={{ fontSize: 14 }}>Thư mục trống hoặc không tìm thấy tệp phù hợp</span>
-            </div>
-          ) : viewMode === 'grid' ? (
-            <div style={{ padding: '12px 16px', width: '100%', boxSizing: 'border-box' }}>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(115px, 1fr))',
-                  gap: '8px 12px',
-                  width: '100%',
-                }}
-              >
-                {filteredEntries.map(item => {
-                  const isSelected = selectedItems.some(i => i.key === item.key);
-                  const ext = item.name.split('.').pop()?.toLowerCase() || '';
-
-                  let fileIcon = <FileOutlined style={{ fontSize: 46, color: '#64748B' }} />;
-                  if (item.type === 'dir') {
-                    fileIcon = <FolderOutlined style={{ fontSize: 46, color: '#F59E0B' }} />;
-                  } else if (ext === 'pdf') {
-                    fileIcon = <FilePdfOutlined style={{ fontSize: 46, color: '#E11D48' }} />;
-                  } else if (['doc', 'docx'].includes(ext)) {
-                    fileIcon = <FileWordOutlined style={{ fontSize: 46, color: '#2563EB' }} />;
-                  } else if (['xls', 'xlsx', 'csv'].includes(ext)) {
-                    fileIcon = <FileExcelOutlined style={{ fontSize: 46, color: '#16A34A' }} />;
-                  } else if (['png', 'jpg', 'jpeg', 'svg', 'webp', 'gif'].includes(ext)) {
-                    fileIcon = <FileImageOutlined style={{ fontSize: 46, color: '#8B5CF6' }} />;
-                  } else if (['zip', 'rar', 'tar', 'gz', '7z'].includes(ext)) {
-                    fileIcon = <FileZipOutlined style={{ fontSize: 46, color: '#D97706' }} />;
-                  } else if (['txt', 'log', 'md', 'json', 'xml', 'yml', 'yaml'].includes(ext)) {
-                    fileIcon = <FileTextOutlined style={{ fontSize: 46, color: '#009688' }} />;
-                  }
-
-                  return (
-                    <div
-                      key={item.key}
-                      className={`win11-grid-item ${isSelected ? 'selected' : ''}`}
-                      onClick={() => handleToggleSelect(item)}
-                      onDoubleClick={() => {
-                        if (item.type === 'dir') handleOpenDir(item);
-                        else {
-                          setSelectedItems([item]);
-                          setTimeout(() => handleConfirm(), 50);
-                        }
-                      }}
-                      style={{
-                        background: isSelected ? '#CCE8FF' : 'transparent',
-                        border: isSelected ? '1px solid #99D1FF' : '1px solid transparent',
-                        borderRadius: '4px',
-                        padding: '6px 4px',
-                        textAlign: 'center',
-                        cursor: 'default',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'flex-start',
-                        height: '115px',
-                        boxSizing: 'border-box',
-                        position: 'relative',
-                        userSelect: 'none',
-                      }}
-                    >
-                      <div style={{ margin: '4px 0' }}>{fileIcon}</div>
-                      <span
-                        style={{
-                          fontSize: 12,
-                          color: '#202020',
-                          lineHeight: '14px',
-                          maxHeight: '28px',
-                          overflow: 'hidden',
-                          wordBreak: 'break-word',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          width: '100%',
-                        }}
-                        title={item.name}
-                      >
-                        {item.name}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div style={{ flex: 1, overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, textAlign: 'left' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid #E5E7EB', color: '#64748B', height: 38, fontSize: 13, fontWeight: 600, background: '#FAFAFA' }}>
-                    <th style={{ padding: '0 8px 0 16px', width: 36 }}>
-                      <input
-                        type="checkbox"
-                        checked={allFilesSelected}
-                        onChange={e => handleSelectAll(e.target.checked)}
-                        style={{ cursor: 'pointer' }}
-                      />
-                    </th>
-                    <th style={{ padding: '0 12px' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        Tên <span style={{ fontSize: 10, color: '#94A3B8' }}>⇅</span>
-                      </span>
-                    </th>
-                    <th style={{ padding: '0 12px', width: 100 }}>Loại</th>
-                    <th style={{ padding: '0 12px', width: 120 }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        Dung lượng <span style={{ fontSize: 10, color: '#94A3B8' }}>⇅</span>
-                      </span>
-                    </th>
-                    <th style={{ padding: '0 12px', width: 130 }}>Chủ sở hữu</th>
-                    <th style={{ padding: '0 12px', width: 100 }}>Nhóm</th>
-                    <th style={{ padding: '0 12px', width: 100 }}>Quyền hạn</th>
-                    <th style={{ padding: '0 12px', width: 120 }}>Định dạng</th>
-                    <th style={{ padding: '0 12px', width: 150 }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        Chỉnh sửa <span style={{ fontSize: 10, color: '#94A3B8' }}>⇅</span>
-                      </span>
-                    </th>
-                    <th style={{ padding: '0 12px', width: 85, textAlign: 'center' }}>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredEntries.map(item => {
-                    const isSelected = selectedItems.some(i => i.key === item.key);
-                    const ext = item.name.split('.').pop()?.toLowerCase() || '';
-                    let formatStr = 'File folder';
-                    if (item.type !== 'dir') {
-                      formatStr = ext ? `${ext.toUpperCase()} File` : 'File';
-                    }
-
-                    const rowActionMenu = {
-                      items: [
-                        {
-                          key: 'preview',
-                          icon: <EyeOutlined style={{ fontSize: 14 }} />,
-                          label: 'Xem trước',
-                          onClick: () => {
-                            if (item.type === 'dir') handleOpenDir(item);
-                            else handleToggleSelect(item);
-                          },
-                        },
-                        {
-                          key: 'sign',
-                          icon: <SafetyCertificateOutlined style={{ color: '#009688', fontSize: 14 }} />,
-                          label: 'Ký số',
-                          disabled: item.type === 'dir',
-                          onClick: () => handleToggleSelect(item),
-                        },
-                        {
-                          key: 'rename',
-                          icon: <EditOutlined style={{ fontSize: 14 }} />,
-                          label: 'Đổi tên',
-                          onClick: () => {},
-                        },
-                        {
-                          key: 'copy',
-                          icon: <CopyOutlined style={{ fontSize: 14 }} />,
-                          label: 'Sao chép',
-                          onClick: () => {},
-                        },
-                        {
-                          key: 'cut',
-                          icon: <ScissorOutlined style={{ fontSize: 14 }} />,
-                          label: 'Cắt',
-                          onClick: () => {},
-                        },
-                        {
-                          key: 'compress',
-                          icon: <FileZipOutlined style={{ fontSize: 14 }} />,
-                          label: 'Nén',
-                          onClick: () => {},
-                        },
-                        {
-                          key: 'permission',
-                          icon: <InfoCircleOutlined style={{ fontSize: 14 }} />,
-                          label: 'Phân quyền',
-                          onClick: () => {},
-                        },
-                        { type: 'divider' as const },
-                        {
-                          key: 'download',
-                          icon: <DownloadOutlined style={{ fontSize: 14 }} />,
-                          label: 'Tải xuống',
-                          disabled: item.type === 'dir',
-                          onClick: () => {},
-                        },
-                        {
-                          key: 'delete',
-                          icon: <DeleteOutlined style={{ color: '#D13438', fontSize: 14 }} />,
-                          label: 'Xóa',
-                          danger: true,
-                          onClick: () => {
-                            setFs(prev => ({
-                              ...prev,
-                              [currentPathStr]: (prev[currentPathStr] || []).filter(i => i.key !== item.key),
-                            }));
-                            setSelectedItems(prev => prev.filter(i => i.key !== item.key));
-                          },
-                        },
-                      ],
-                    };
-
-                    return (
-                      <tr
-                        key={item.key}
-                        onClick={() => handleToggleSelect(item)}
-                        onDoubleClick={() => {
-                          if (item.type === 'dir') handleOpenDir(item);
-                          else {
-                            setSelectedItems([item]);
-                            setTimeout(() => handleConfirm(), 50);
-                          }
-                        }}
-                        style={{
-                          borderBottom: '1px solid #F3F4F6',
-                          height: 38,
-                          cursor: 'pointer',
-                          backgroundColor: isSelected ? '#CCE8FF' : 'transparent',
-                          transition: 'background 0.1s',
-                        }}
-                        onMouseEnter={e => {
-                          if (!isSelected) e.currentTarget.style.backgroundColor = 'rgba(0, 0, 0, 0.04)';
-                        }}
-                        onMouseLeave={e => {
-                          if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
-                        }}
-                      >
-                        <td style={{ padding: '0 8px 0 16px', width: 36 }} onClick={e => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            disabled={item.type === 'dir'}
-                            onChange={() => handleToggleSelect(item)}
-                            style={{ cursor: item.type === 'dir' ? 'default' : 'pointer' }}
-                          />
-                        </td>
-                        <td style={{ padding: '0 12px', display: 'flex', alignItems: 'center', gap: 8, height: 38 }}>
-                          {item.type === 'dir' ? (
-                            <FolderOutlined style={{ color: '#FF9800', fontSize: 16 }} />
-                          ) : (
-                            <FileOutlined style={{ color: '#999', fontSize: 16 }} />
-                          )}
-                          <span style={{ color: item.type === 'dir' ? '#009688' : '#333', fontWeight: item.type === 'dir' ? 600 : 400 }}>
-                            {item.name}
-                          </span>
-                        </td>
-                        <td style={{ padding: '0 12px' }}>
-                          <span style={{
-                            background: item.type === 'dir' ? '#FFF7ED' : '#F1F5F9',
-                            border: item.type === 'dir' ? '1px solid #FED7AA' : '1px solid #E2E8F0',
-                            color: item.type === 'dir' ? '#EA580C' : '#475569',
-                            padding: '1px 6px',
-                            borderRadius: 4,
-                            fontSize: 12,
-                          }}>
-                            {item.type === 'dir' ? 'Thư mục' : 'Tệp'}
-                          </span>
-                        </td>
-                        <td style={{ padding: '0 12px', color: '#475569', fontSize: 12.5 }}>
-                          {item.size}
-                        </td>
-                        <td style={{ padding: '0 12px', fontSize: 12.5, color: '#333' }}>
-                          {item.owner || 'admin.minh'}
-                        </td>
-                        <td style={{ padding: '0 12px', fontSize: 12.5, color: '#333' }}>
-                          {item.group || 'legal'}
-                        </td>
-                        <td style={{ padding: '0 12px', fontSize: 12, color: '#475569', fontFamily: 'monospace' }}>
-                          {item.permission || '644'}
-                        </td>
-                        <td style={{ padding: '0 12px', fontSize: 12, color: '#64748B' }}>
-                          {formatStr}
-                        </td>
-                        <td style={{ padding: '0 12px', fontSize: 12, color: '#475569' }}>
-                          {item.modified}
-                        </td>
-                        <td style={{ padding: '0 12px', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
-                          <div style={{ display: 'inline-flex', gap: 4 }}>
-                            <Dropdown
-                              menu={rowActionMenu}
-                              placement="bottomRight"
-                            >
-                              <button
-                                style={{
-                                  width: 22,
-                                  height: 22,
-                                  border: '1px solid #D9D9D9',
-                                  background: '#FFF',
-                                  borderRadius: 4,
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  padding: 0,
-                                }}
-                              >
-                                <DownOutlined style={{ fontSize: 9, color: '#666' }} />
-                              </button>
-                            </Dropdown>
-                            <button
-                              onClick={() => {
-                                setFs(prev => ({
-                                  ...prev,
-                                  [currentPathStr]: (prev[currentPathStr] || []).filter(i => i.key !== item.key),
-                                }));
-                                setSelectedItems(prev => prev.filter(i => i.key !== item.key));
-                              }}
-                              style={{
-                                width: 22,
-                                height: 22,
-                                border: '1px solid #FFCCC7',
-                                background: '#FFF',
-                                borderRadius: 4,
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                padding: 0,
-                              }}
-                            >
-                              <DeleteOutlined style={{ fontSize: 11, color: '#FF4D4F' }} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
-    </Modal>
-  );
-};
-
-export interface UploadProps {
-  children?: React.ReactNode;
-  customRequest?: (options: { file: File; onSuccess: (value?: any) => void; onError: (error: any) => void }) => void;
-  onChange?: (info: { file: File; fileList: File[] }) => void;
-  beforeUpload?: (file: File, files: File[]) => boolean | Promise<boolean>;
-  maxCount?: number;
-  showUploadList?: boolean;
-  accept?: string;
-  multiple?: boolean;
-}
-
-export const Upload: React.FC<UploadProps> & { Dragger: React.FC<any> } = (({ children, customRequest, onChange, beforeUpload, maxCount, accept, multiple }) => {
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const processFiles = async (files: File[]) => {
-    const selected = maxCount ? files.slice(0, maxCount) : files;
-    for (const file of selected) {
+    for (const file of files) {
       if (beforeUpload) {
-        const allowed = await beforeUpload(file, selected);
+        const allowed = await beforeUpload(file, files);
         if (allowed === false) continue;
       }
+
       if (customRequest) {
         customRequest({
           file,
-          onSuccess: () => onChange && onChange({ file, fileList: [file] }),
-          onError: (err: any) => console.error(err),
+          onSuccess: (res: any) => {
+            onChange && onChange({ file, fileList: [file] });
+          },
+          onError: (err: any) => {
+            console.error(err);
+          }
         });
       } else {
         onChange && onChange({ file, fileList: [file] });
@@ -4839,26 +3574,19 @@ export const Upload: React.FC<UploadProps> & { Dragger: React.FC<any> } = (({ ch
     }
   };
 
-  return <><div onClick={() => setPickerOpen(true)} style={{ display: 'inline-block' }}>{children}</div><FileUploadDialog open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={processFiles} accept={accept} multiple={multiple ?? (maxCount ? maxCount > 1 : true)} /></>;
-}) as any;
-
-const UploadDragger: React.FC<any> = ({ children, onChange, beforeUpload, maxCount, accept, multiple, style }) => {
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const processFiles = async (files: File[]) => {
-    const selected = maxCount ? files.slice(0, maxCount) : files;
-    for (const file of selected) {
-      if (beforeUpload) {
-        const allowed = await beforeUpload(file, selected);
-        if (allowed === false) continue;
-      }
-      onChange && onChange({ file, fileList: [file] });
-    }
-  };
-
-  return <><div onClick={() => setPickerOpen(true)} style={{ border: '2px dashed #CBD5E1', borderRadius: 8, padding: '20px 16px', textAlign: 'center', background: '#FAFAFA', cursor: 'pointer', transition: 'all 0.2s', ...style }}>{children}</div><FileUploadDialog open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={processFiles} accept={accept} multiple={multiple ?? (maxCount ? maxCount > 1 : true)} /></>;
+  return (
+    <div onClick={() => fileInputRef.current?.click()} style={{ display: 'inline-block' }}>
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        style={{ display: 'none' }}
+        multiple={maxCount ? maxCount > 1 : true}
+      />
+      {children}
+    </div>
+  );
 };
-
-Upload.Dragger = UploadDragger;
 
 // ==========================================
 // 41. message
@@ -4867,14 +3595,10 @@ let messageContainer: HTMLDivElement | null = null;
 const activeMessages = new Map<string | number, HTMLDivElement>();
 let msgId = 0;
 
-const createMessage = (
-  content: any,
-  type: 'success' | 'error' | 'warning' | 'info' | 'loading',
-  explicitDuration?: number,
-): Promise<void> => {
+const createMessage = (content: any, type: 'success' | 'error' | 'warning' | 'info' | 'loading') => {
   let contentText = '';
   let msgKey: string | number | undefined = undefined;
-  let duration = explicitDuration ?? 3;
+  let duration = 3;
 
   if (typeof content === 'object' && content !== null) {
     contentText = content.content || '';
@@ -4889,32 +3613,21 @@ const createMessage = (
   if (!messageContainer) {
     messageContainer = document.createElement('div');
     messageContainer.style.position = 'fixed';
-    messageContainer.style.top = '20px';
+    messageContainer.style.top = '16px';
     messageContainer.style.left = '50%';
     messageContainer.style.transform = 'translateX(-50%)';
-    messageContainer.style.zIndex = '999999';
+    messageContainer.style.zIndex = '9999';
     messageContainer.style.display = 'flex';
     messageContainer.style.flexDirection = 'column';
-    messageContainer.style.alignItems = 'center';
     messageContainer.style.gap = '10px';
     messageContainer.style.pointerEvents = 'none';
-    messageContainer.style.width = 'max-content';
-    messageContainer.style.maxWidth = 'calc(100vw - 32px)';
     document.body.appendChild(messageContainer);
   }
-
-  // Prevent duplicate toast spamming (e.g. 10 identical error popups stacking)
-  const existingSameMsg = Array.from(messageContainer.children).find((child: any) => {
-    return child.dataset && child.dataset.msgType === type && child.dataset.msgContent === contentText;
-  }) as HTMLDivElement | undefined;
 
   let msgEl: HTMLDivElement;
   let isUpdate = false;
 
-  if (existingSameMsg) {
-    msgEl = existingSameMsg;
-    isUpdate = true;
-  } else if (msgKey !== undefined && activeMessages.has(msgKey)) {
+  if (msgKey !== undefined && activeMessages.has(msgKey)) {
     msgEl = activeMessages.get(msgKey)!;
     isUpdate = true;
   } else {
@@ -4922,16 +3635,11 @@ const createMessage = (
     msgEl.style.background = '#fff';
     msgEl.style.padding = '9px 16px';
     msgEl.style.borderRadius = '8px';
-    msgEl.style.border = '1px solid rgba(0, 0, 0, 0.06)';
-    msgEl.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04)';
-    msgEl.style.display = 'inline-flex';
+    msgEl.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12)';
+    msgEl.style.display = 'flex';
     msgEl.style.alignItems = 'center';
-    msgEl.style.justifyContent = 'center';
     msgEl.style.gap = '8px';
     msgEl.style.fontSize = '14px';
-    msgEl.style.width = 'fit-content';
-    msgEl.style.maxWidth = 'min(500px, calc(100vw - 32px))';
-    msgEl.style.boxSizing = 'border-box';
     msgEl.style.pointerEvents = 'auto';
     msgEl.style.transition = 'all 0.3s cubic-bezier(0.645, 0.045, 0.355, 1)';
     msgEl.style.transform = 'translateY(-20px)';
@@ -4958,9 +3666,6 @@ const createMessage = (
     color = 'var(--antd-primary, #009688)';
   }
 
-  msgEl.dataset.msgType = type;
-  msgEl.dataset.msgContent = contentText;
-
   msgEl.innerHTML = `
     <span style="color: ${color}; display: inline-flex; align-items: center;">${iconSvg}</span>
     <span style="color: var(--antd-text); font-weight: normal;">${contentText}</span>
@@ -4973,10 +3678,7 @@ const createMessage = (
       msgEl.style.opacity = '1';
     }, 10);
   } else {
-    msgEl.style.transform = 'scale(1.05)';
-    setTimeout(() => {
-      msgEl.style.transform = 'scale(1)';
-    }, 120);
+    msgEl.style.transform = 'translateY(0)';
     msgEl.style.opacity = '1';
   }
 
@@ -4989,8 +3691,7 @@ const createMessage = (
     clearTimeout(oldTimeout);
   }
 
-  return new Promise((resolve) => {
-    const removeMsg = () => {
+  const removeMsg = () => {
     msgEl.style.transform = 'translateY(-20px)';
     msgEl.style.opacity = '0';
     setTimeout(() => {
@@ -4998,22 +3699,20 @@ const createMessage = (
       if (msgKey !== undefined) {
         activeMessages.delete(msgKey);
       }
-        resolve();
     }, 300);
-    };
+  };
 
-    if (duration > 0) {
-      (msgEl as any).timeoutId = setTimeout(removeMsg, duration * 1000);
-    }
-  });
+  if (duration > 0) {
+    (msgEl as any).timeoutId = setTimeout(removeMsg, duration * 1000);
+  }
 };
 
 export const message = {
-  success: (content: any, duration?: number) => createMessage(content, 'success', duration),
-  error: (content: any, duration?: number) => createMessage(content, 'error', duration),
-  warning: (content: any, duration?: number) => createMessage(content, 'warning', duration),
-  info: (content: any, duration?: number) => createMessage(content, 'info', duration),
-  loading: (content: any, duration?: number) => createMessage(content, 'loading', duration),
+  success: (content: any) => createMessage(content, 'success'),
+  error: (content: any) => createMessage(content, 'error'),
+  warning: (content: any) => createMessage(content, 'warning'),
+  info: (content: any) => createMessage(content, 'info'),
+  loading: (content: any) => createMessage(content, 'loading'),
 };
 
 // ==========================================
@@ -5030,7 +3729,7 @@ export const Row: React.FC<any> = ({
   className = '',
 }) => {
   const gutterVal: [number, number] = Array.isArray(gutter)
-    ? [gutter[0] ?? 0, gutter[1] ?? gutter[0] ?? 0]
+    ? [gutter[0] || 0, gutter[1] || 0]
     : typeof gutter === 'number'
       ? [gutter, gutter]
       : [0, 0];
@@ -5209,17 +3908,38 @@ Collapse.Panel = ({ header, children, isActive, onToggle, ghost, style }) => {
   );
 };
 
+// ==========================================
+// 44. Radio & Radio.Group
+// ==========================================
+export const Radio: React.FC<{ checked?: boolean; onChange?: (e: any) => void; disabled?: boolean; children?: React.ReactNode; style?: React.CSSProperties; value?: any }> = ({ checked, onChange, disabled, children, style, value }) => {
+  const isChecked = !!checked;
+  return (
+    <label className={`ant-radio-wrapper ${disabled ? 'ant-radio-wrapper-disabled' : ''}`} style={{ display: 'inline-flex', alignItems: 'center', cursor: disabled ? 'not-allowed' : 'pointer', ...style }}>
+      <span className={`ant-radio ${isChecked ? 'ant-radio-checked' : ''} ${disabled ? 'ant-radio-disabled' : ''}`}>
+        <input
+          type="radio"
+          checked={isChecked}
+          disabled={disabled}
+          onChange={(e) => onChange && onChange({ target: { checked: e.target.checked, value } })}
+          className="ant-radio-input"
+        />
+        <span className="ant-radio-inner" />
+      </span>
+      {children !== undefined && <span>{children}</span>}
+    </label>
+  );
+};
+
 const RadioGroupContext = createContext<{ value?: any; onChange?: (e: any) => void; disabled?: boolean }>({});
 
-export const RadioGroup: React.FC<{ value?: any; onChange?: (e: any) => void; disabled?: boolean; children?: React.ReactNode; style?: React.CSSProperties; optionType?: string; buttonStyle?: string }> = ({ value, onChange, disabled, children, style }) => {
+export const RadioGroup: React.FC<{ value?: any; onChange?: (e: any) => void; disabled?: boolean; children?: React.ReactNode; style?: React.CSSProperties }> = ({ value, onChange, disabled, children, style }) => {
   return (
     <RadioGroupContext.Provider value={{ value, onChange, disabled }}>
       <div className="ant-radio-group" style={{ display: 'inline-flex', gap: 16, ...style }}>
         {React.Children.map(children, (child) => {
           if (React.isValidElement(child)) {
-            const radioChild = child as React.ReactElement<any>;
-            const childProps = radioChild.props;
-            return React.cloneElement(radioChild, {
+            const childProps = child.props as any;
+            return React.cloneElement(child as React.ReactElement<any>, {
               checked: String(value) === String(childProps.value),
               disabled: disabled || childProps.disabled,
               onChange: (e: any) => {
@@ -5234,79 +3954,7 @@ export const RadioGroup: React.FC<{ value?: any; onChange?: (e: any) => void; di
     </RadioGroupContext.Provider>
   );
 };
-
-export const RadioButton: React.FC<{
-  checked?: boolean;
-  onChange?: (e: any) => void;
-  disabled?: boolean;
-  children?: React.ReactNode;
-  style?: React.CSSProperties;
-  value?: any;
-}> = ({ checked, onChange, disabled, children, style, value }) => {
-  const isChecked = !!checked;
-  return (
-    <label
-      className={`ant-radio-button-wrapper ${isChecked ? 'ant-radio-button-wrapper-checked' : ''} ${disabled ? 'ant-radio-button-wrapper-disabled' : ''}`}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        minHeight: 32,
-        padding: '4px 12px',
-        border: '1px solid var(--antd-border)',
-        borderRadius: 6,
-        background: isChecked ? '#E0F2F1' : '#FFFFFF',
-        color: isChecked ? '#00796B' : '#475569',
-        fontWeight: isChecked ? 700 : 500,
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        whiteSpace: 'nowrap',
-        userSelect: 'none',
-        gap: 6,
-        opacity: disabled ? 0.65 : 1,
-        ...style,
-      }}
-    >
-      <input
-        type="radio"
-        checked={isChecked}
-        disabled={disabled}
-        onChange={(e) => onChange && onChange({ target: { checked: e.target.checked, value } })}
-        style={{ position: 'absolute', opacity: 0, pointerEvents: 'none' }}
-      />
-      {children}
-    </label>
-  );
-};
-
-interface RadioComponentType extends React.FC<{ checked?: boolean; onChange?: (e: any) => void; disabled?: boolean; children?: React.ReactNode; style?: React.CSSProperties; value?: any }> {
-  Group: typeof RadioGroup;
-  Button: typeof RadioButton;
-}
-
-export const Radio: RadioComponentType = Object.assign(
-  (({ checked, onChange, disabled, children, style, value }: any) => {
-    const isChecked = !!checked;
-    return (
-      <label className={`ant-radio-wrapper ${disabled ? 'ant-radio-wrapper-disabled' : ''}`} style={{ display: 'inline-flex', alignItems: 'center', cursor: disabled ? 'not-allowed' : 'pointer', ...style }}>
-        <span className={`ant-radio ${isChecked ? 'ant-radio-checked' : ''} ${disabled ? 'ant-radio-disabled' : ''}`}>
-          <input
-            type="radio"
-            checked={isChecked}
-            disabled={disabled}
-            onChange={(e) => onChange && onChange({ target: { checked: e.target.checked, value } })}
-            className="ant-radio-input"
-          />
-          <span className="ant-radio-inner" />
-        </span>
-        {children !== undefined && <span>{children}</span>}
-      </label>
-    );
-  }) as any,
-  {
-    Group: RadioGroup,
-    Button: RadioButton,
-  }
-);
+(Radio as any).Group = RadioGroup;
 
 // ==========================================
 // 45. Steps
@@ -5321,13 +3969,11 @@ interface StepsProps {
   items?: StepItem[];
   style?: React.CSSProperties;
   className?: string;
-  direction?: 'horizontal' | 'vertical' | string;
-  size?: 'default' | 'small' | string;
 }
 
-export const Steps: React.FC<StepsProps> = ({ current = 0, items = [], style, className = '', direction = 'horizontal' }) => {
+export const Steps: React.FC<StepsProps> = ({ current = 0, items = [], style, className = '' }) => {
   return (
-    <div className={`ant-steps ${className}`} style={{ display: 'flex', flexDirection: direction === 'vertical' ? 'column' : 'row', alignItems: direction === 'vertical' ? 'flex-start' : 'center', width: '100%', gap: 16, ...style }}>
+    <div className={`ant-steps ${className}`} style={{ display: 'flex', alignItems: 'center', width: '100%', gap: 16, ...style }}>
       {items.map((item, idx) => {
         let status: 'finish' | 'process' | 'wait' = 'wait';
         if (item.status) {
@@ -5370,7 +4016,7 @@ export const Steps: React.FC<StepsProps> = ({ current = 0, items = [], style, cl
                 }}
               >
                 {status === 'finish' ? (
-                  <CheckOutlined style={{ fontSize: 12, fontWeight: 'bold' }} />
+                  <span style={{ fontSize: 12, fontWeight: 'bold' }}>✓</span>
                 ) : (
                   idx + 1
                 )}
@@ -5429,6 +4075,7 @@ export const Popover: React.FC<{
   }, [open]);
 
   useEffect(() => {
+    if (!activeOpen) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         if (open === undefined) setIsOpen(false);
@@ -5437,7 +4084,7 @@ export const Popover: React.FC<{
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [open, onClose]);
+  }, [activeOpen, open, onClose]);
 
   const toggle = () => {
     if (open === undefined) setIsOpen(!isOpen);
@@ -5773,10 +4420,10 @@ export const Pagination: React.FC<PaginationProps> = ({
           onChange={handlePageSizeChange}
           disabled={disabled}
           options={[
-            { label: `10 / ${(typeof window !== 'undefined' && (localStorage.getItem('minepanel_lang') === 'vi' || localStorage.getItem('kpanel_lang') === 'vi')) ? 'trang' : 'page'}`, value: 10 },
-            { label: `20 / ${(typeof window !== 'undefined' && (localStorage.getItem('minepanel_lang') === 'vi' || localStorage.getItem('kpanel_lang') === 'vi')) ? 'trang' : 'page'}`, value: 20 },
-            { label: `50 / ${(typeof window !== 'undefined' && (localStorage.getItem('minepanel_lang') === 'vi' || localStorage.getItem('kpanel_lang') === 'vi')) ? 'trang' : 'page'}`, value: 50 },
-            { label: `100 / ${(typeof window !== 'undefined' && (localStorage.getItem('minepanel_lang') === 'vi' || localStorage.getItem('kpanel_lang') === 'vi')) ? 'trang' : 'page'}`, value: 100 },
+            { label: `10 / ${typeof window !== 'undefined' && localStorage.getItem('minepanel_lang') === 'vi' ? 'trang' : 'page'}`, value: 10 },
+            { label: `20 / ${typeof window !== 'undefined' && localStorage.getItem('minepanel_lang') === 'vi' ? 'trang' : 'page'}`, value: 20 },
+            { label: `50 / ${typeof window !== 'undefined' && localStorage.getItem('minepanel_lang') === 'vi' ? 'trang' : 'page'}`, value: 50 },
+            { label: `100 / ${typeof window !== 'undefined' && localStorage.getItem('minepanel_lang') === 'vi' ? 'trang' : 'page'}`, value: 100 },
           ]}
           style={{ width: 100, marginLeft: 8 }}
         />
@@ -5784,3 +4431,5 @@ export const Pagination: React.FC<PaginationProps> = ({
     </div>
   );
 };
+
+

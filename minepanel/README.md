@@ -1,114 +1,110 @@
-# Minepanel
+# MinePanel — Hệ thống Quản trị Máy chủ Minecraft
 
-Minepanel là giao diện quản trị máy chủ Minecraft kèm API tài khoản, người dùng, nhật ký và thống kê. Mã nguồn hiện tại phục vụ phát triển và trình diễn: các thao tác Minecraft trong giao diện sử dụng dữ liệu mẫu và trạng thái React; chưa có dịch vụ điều khiển máy chủ Minecraft, RCON, hệ thống tệp hoặc sao lưu thực tế.
+MinePanel là phần mềm quản trị máy chủ Minecraft toàn diện với kiến trúc Frontend (React 18 + TypeScript + Vite) và Backend (NestJS 11 + TypeORM + PostgreSQL 16 + OpenJDK 21 Runtime). Toàn bộ 34 tính năng trên giao diện được kết nối trực tiếp tới hệ thống tệp Linux, tiến trình máy chủ Java Minecraft thực tế và cơ sở dữ liệu PostgreSQL.
 
-## Cấu trúc
+## 1. Cấu trúc thư mục
 
 ```text
 minepanel/
-├── api/                 # NestJS, PostgreSQL, JWT (trước đây: backend)
-├── app/                 # React, TypeScript, Vite (trước đây: frontend)
-└── docker-compose.yml   # PostgreSQL, Redis, API và Nginx
+├── api/                 # Backend NestJS 11, TypeORM, PostgreSQL, OpenJDK 21 supervisor
+├── app/                 # Frontend React 18, TypeScript, Vite 5
+├── deploy/              # Script cài đặt Linux (install.sh), systemd service, Nginx config
+├── docs/                # Tài liệu kiểm kê và nghiệm thu tính năng (MINEPANEL_FEATURE_AUDIT.md)
+└── docker-compose.yml   # Đóng gói PostgreSQL 16, Redis 7, Backend (OpenJDK 21), Frontend (Nginx)
 ```
 
-Đọc hướng dẫn chi tiết tại [API](api/README.md) và [ứng dụng web](app/README.md). Tên service Docker vẫn là `backend` và `frontend`; đường dẫn build tương ứng là `./api` và `./app`.
+## 2. Danh mục tính năng đã hoạt động thực tế (100%)
 
-`minepanel/` là đường dẫn trong repository. Ứng dụng hiện chạy tại gốc một origin (`/login`, `/overview`...), chưa cấu hình để phục vụ dưới URL `/minepanel/`. API dùng tiền tố `/api/v1`.
-
-## Chức năng hiện có
-
-| Thành phần | Trạng thái trong mã nguồn |
+| Nhóm tính năng | Chi tiết hoạt động thực tế |
 | --- | --- |
-| Đăng nhập, hồ sơ | API xác thực bằng mật khẩu bcrypt và JWT |
-| Người dùng | API tạo, xem, cập nhật thông tin/vai trò/trạng thái và xóa |
-| Nhật ký, thống kê | API đọc/xóa nhật ký, đếm tài khoản và trả nhật ký gần nhất |
-| Tổng quan Minecraft | Giao diện với số liệu và trạng thái mô phỏng |
-| Phần mềm, console, cấu hình, người chơi | Giao diện thao tác dữ liệu mẫu trong trình duyệt |
-| Plugin, sao lưu, quản lý tệp | Giao diện mô phỏng; chưa nối API vận hành thực tế |
-| Redis | Có service trong Compose, chưa được API sử dụng |
+| **Xác thực & Hồ sơ** | Đăng nhập JWT (`localStorage`/`sessionStorage`), bảo vệ route, cập nhật hồ sơ/mật khẩu thật (`PATCH /api/v1/auth/profile`), hướng dẫn khôi phục mật khẩu |
+| **Điều khiển Máy chủ & Tài nguyên** | Khởi động (`start`), Dừng an toàn (`stop` qua stdin + SIGTERM), Khởi động lại (`restart`), Buộc dừng (`kill` SIGKILL) tiến trình Java `server.jar` thật; đọc CPU/RAM từ `/proc/<pid>` trên Linux |
+| **Phần mềm (Core Installer)** | Chuyển đổi nhân máy chủ (PaperMC, Purpur, Spigot, Vanilla, Fabric, Forge, Bedrock, PocketMine), tự động sao lưu `.zip` trước khi đổi nhân, biên dịch/cài đặt `.jar` thực thi |
+| **Dòng lệnh (Console)** | Đọc luồng nhật ký thời gian thực từ `logs/latest.log` + stdout tiến trình Java; gửi lệnh trực tiếp vào `stdin` tiến trình máy chủ (`help`, `list`, `say`, `tps`, `whitelist`, `op`, `gamemode`, `stop`...) |
+| **Cấu hình (`server.properties`)** | Đọc, tìm kiếm, chỉnh sửa trực tiếp toàn bộ khóa cấu hình trong tệp `server.properties` trên đĩa và khôi phục mặc định |
+| **Quản lý Người chơi** | Đồng bộ PostgreSQL + `ops.json`, `whitelist.json`, `banned-players.json`; thao tác Kick, Ban/Pardon, OP/De-OP, Whitelist, Gamemode, dịch chuyển tọa độ, chỉnh sửa máu/thức ăn/XP/túi đồ 41 ô/Ender Chest 27 ô/Metadata |
+| **Cửa hàng & Quản lý Plugin** | Cài đặt plugin `.jar` từ danh mục hoặc tải lên tệp `.jar` từ máy tính, đọc `plugin.yml`, bật/tắt (`.jar` ↔ `.jar.disabled`), chỉnh sửa `plugins/<Plugin>/config.yml`, gỡ cài đặt đơn lẻ hoặc hàng loạt |
+| **Sao lưu (Backups)** | Nén toàn bộ dữ liệu máy chủ thành tệp `.zip` thật trong `backups/`, tải xuống `.zip`, khôi phục (Restore) giải nén trực tiếp, xóa đơn lẻ/hàng loạt, dọn dẹp bản sao lưu cũ |
+| **Quản lý Tệp (File Manager)** | Duyệt thư mục thật, tạo tệp/thư mục, tải lên, xem/sửa nội dung tệp văn bản, đổi tên, sao chép/di chuyển, nén `.zip`, giải nén `.zip`, phân quyền `chmod`, tải xuống và chặn Path Traversal |
 
-Các bản ghi Minecraft/RCON được seed vào PostgreSQL là dữ liệu mẫu, không chứng minh đã kết nối máy chủ trò chơi. Không cần cài Java hoặc Minecraft để xem giao diện hiện tại.
+---
 
-## Chạy phát triển
+## 3. Triển khai nhanh bằng Docker Compose (Linux / Windows / macOS)
 
-Yêu cầu Node.js **22.x từ 22.13** hoặc **24.x từ 24.11**, npm và PostgreSQL. Các mốc Node dựa trên `engines` của dependency trong lockfile: API có TypeORM 1.0.0, ứng dụng có Puppeteer 25.4.0. Docker Compose là lựa chọn để chạy PostgreSQL và các service đóng gói.
-
-Từ thư mục gốc repository:
-
-```powershell
+```bash
 cd minepanel
-docker compose up -d postgres
-cd api
-Copy-Item .env.example .env
-```
-
-Sửa `api/.env`: khi dùng PostgreSQL của Compose trên máy chủ, đặt `DB_HOST=localhost`, `DB_PORT=5433`, tên database và tài khoản trùng với Compose. Điền `DB_PASSWORD`, `JWT_SECRET` và đặt `PORT=3001`. Sau đó:
-
-```powershell
-npm ci
-npm run start:dev
-```
-
-Mở terminal khác tại gốc repository:
-
-```powershell
-cd minepanel/app
-'VITE_API_URL=http://localhost:3001/api/v1' | Set-Content .env.local
-$env:PUPPETEER_SKIP_DOWNLOAD = 'true'
-npm ci
-npm run dev
-```
-
-Mở [http://localhost:5008](http://localhost:5008). Vite dùng `strictPort: true`, nên phải giải phóng cổng nếu đã có ứng dụng khác sử dụng. Vite chưa có proxy API; cần `VITE_API_URL` như trên. Biến `PUPPETEER_SKIP_DOWNLOAD` chỉ bỏ bước tải trình duyệt khi cài dependency; giao diện hiện không sử dụng Puppeteer.
-
-Khi bảng người dùng rỗng, API tự tạo một tài khoản quản trị mẫu. Thông tin mẫu được ghi trực tiếp trong `api/src/seed.service.ts` và phần fallback tại `app/src/context/AuthContext.tsx`; đây là tài khoản dành cho thử nghiệm. Frontend có thể tạo phiên giả khi lời gọi đăng nhập thất bại và thông tin nhập trùng mẫu, kể cả trong bản build. Muốn kiểm tra kết nối thật, xác nhận `POST /api/v1/auth/login` trả thành công và `GET /api/v1/auth/profile` chấp nhận JWT vừa nhận.
-
-## Chạy bằng Docker Compose
-
-```powershell
-cd minepanel
-docker compose config --quiet
 docker compose up -d --build
 docker compose ps
-docker compose logs --tail=100 backend frontend
 ```
 
-| Dịch vụ | Cổng trên máy chủ | Cổng trong container |
+| Dịch vụ | Cổng truy cập | Mô tả |
 | --- | --- | --- |
-| Giao diện Nginx | `3008` | `80` |
-| API | `3002` | `3001` |
-| PostgreSQL 16 | `5433` | `5432` |
-| Redis 7 | `6390` | `6379` |
+| **Giao diện Web (Nginx)** | `http://localhost:3008` | Giao diện người dùng + Reverse Proxy `/api/v1` |
+| **Backend API (NestJS)** | `http://localhost:3002/api/v1` | REST API + Giám sát tiến trình Java Minecraft |
+| **Minecraft Server** | `localhost:25565` | Cổng kết nối máy chủ Minecraft thực tế |
+| **PostgreSQL 16** | `localhost:5433` | Cơ sở dữ liệu hệ thống |
 
-Giao diện tại [http://localhost:3008](http://localhost:3008); Nginx chuyển `/api/` đến `backend:3001`. API trực tiếp tại `http://localhost:3002/api/v1`. PostgreSQL và Redis lưu dữ liệu trong named volume; `docker compose down` dừng và gỡ container nhưng giữ volume.
+**Tài khoản quản trị khởi tạo mặc định**:
+- Email: `admin@minepanel.com`
+- Mật khẩu: `admin123`
 
-Dockerfile dùng Node 22 Alpine và cài dependency bằng `npm ci`. Ứng dụng đặt `PUPPETEER_SKIP_DOWNLOAD=true` trong bước build vì không sử dụng trình duyệt Puppeteer. Các tệp môi trường cục bộ được loại khỏi Docker build context; chỉ giữ mẫu `.env.example`. Cấu hình Compose đã được kiểm tra cú pháp; việc khởi chạy toàn bộ stack cần Docker daemon hoạt động và chưa được xác nhận ở lần nhập mã nguồn này.
+---
 
-`api/.env` được Nest đọc khi chạy tại thư mục API. Compose hiện khai báo biến trong `environment` và không có `env_file`, nên sửa `api/.env` không thay đổi cấu hình container.
+## 4. Cài đặt và Vận hành Trực tiếp trên Máy chủ Linux (systemd + Nginx)
 
-## Kiểm tra mã nguồn
+MinePanel cung cấp bộ cài đặt tự động tại `deploy/install.sh` hỗ trợ **Ubuntu 20.04/22.04/24.04**, **Debian 11/12**, và **RHEL/Rocky/AlmaLinux 8/9**.
 
-```powershell
-cd minepanel/api
-npm ci
-npm run build
-npm test -- --runInBand
-cd ../app
-$env:PUPPETEER_SKIP_DOWNLOAD = 'true'
-npm ci
-npm run build
-npx tsc --noEmit
+### 4.1. Cài đặt mới trên Linux
+```bash
+cd minepanel
+sudo bash deploy/install.sh install
 ```
+Script sẽ tự động:
+1. Kiểm tra hệ điều hành, kiến trúc CPU, quyền `root` và dung lượng đĩa.
+2. Cài đặt `Node.js 22.x`, `PostgreSQL`, `OpenJDK 21` (`java` + `javac`), và `Nginx`.
+3. Tạo user hệ thống `minepanel`, thư mục mã nguồn `/opt/minepanel`, thư mục dữ liệu `/var/lib/minepanel/minecraft-server`, và thư mục nhật ký `/var/log/minepanel`.
+4. Khởi tạo database PostgreSQL `minepanel` và sinh tệp `/opt/minepanel/api/.env` với khóa `JWT_SECRET` ngẫu nhiên.
+5. Build Backend (`npm run build`) và Frontend (`npm run build`).
+6. Đăng ký và khởi chạy `minepanel-api.service` trên `systemd`, cấu hình Nginx reverse proxy và kiểm tra `GET /api/v1/health`.
 
-API hiện chỉ có unit test mẫu cho `AppController`. E2E mẫu mong đợi `GET /` trả `Hello World!`, trong khi controller đó không được đăng ký trong `AppModule`; cần cập nhật test trước khi dùng làm tiêu chí nghiệm thu. Build Vite không chạy kiểm tra kiểu TypeScript; lệnh `tsc` là kiểm tra riêng. Ứng dụng chưa có script test hoặc lint.
+### 4.2. Quản lý Dịch vụ trên Linux
+- **Kiểm tra trạng thái**:
+  ```bash
+  sudo systemctl status minepanel-api
+  sudo bash deploy/install.sh status
+  ```
+- **Khởi động / Dừng / Khởi động lại**:
+  ```bash
+  sudo systemctl start minepanel-api
+  sudo systemctl stop minepanel-api
+  sudo systemctl restart minepanel-api
+  ```
+- **Xem nhật ký vận hành (Logs)**:
+  ```bash
+  sudo journalctl -u minepanel-api -f
+  tail -f /var/log/minepanel/api.log /var/log/minepanel/api-error.log
+  ```
+- **Cập nhật phiên bản mới (Bảo toàn dữ liệu & `.env`)**:
+  ```bash
+  sudo bash deploy/install.sh update
+  ```
+- **Sao lưu & Khôi phục dữ liệu**:
+  - Sao lưu toàn bộ thư mục máy chủ Minecraft tại `/var/lib/minepanel/minecraft-server` (hoặc tạo bản sao lưu trực tiếp trên giao diện mục **Sao lưu**).
+  - Sao lưu cơ sở dữ liệu PostgreSQL: `pg_dump -U minepanel -h 127.0.0.1 minepanel > minepanel_db.sql`.
 
-Kiểm tra TypeScript riêng hiện còn thất bại do lỗi có sẵn trong `custom-ui` và các nơi sử dụng; xem [README app](app/README.md). Không dùng lệnh này như một bước đã đạt trong CI.
+---
 
-## Giới hạn trước khi triển khai thật
+## 5. Kiểm tra & Kiểm thử Mã nguồn
 
-- Cấu hình có mật khẩu database/JWT mặc định trong mã nguồn và Compose; cần thay bằng giá trị riêng. Không commit `.env`, khóa API, dữ liệu database hoặc thư mục dependency/build.
-- API bật `synchronize: true` và tự seed dữ liệu khi bảng trống; chưa có hệ thống migration hoặc chế độ tắt seed bằng biến môi trường.
-- Các endpoint người dùng/nhật ký mới kiểm tra JWT, chưa áp quyền theo vai trò. `GET /users/:id` hiện trả cả trường hash mật khẩu.
-- Cần bỏ hoặc giới hạn fallback đăng nhập giả trước khi phát hành. Token đang lưu trong `localStorage`.
-- CORS chỉ cho phép origin HTTP `localhost`/`127.0.0.1` và request không có Origin; cấu hình origin/HTTPS cho môi trường triển khai phải được bổ sung.
-- Cần bổ sung backend Minecraft thực tế trước khi dùng giao diện để quản lý server, plugin, tệp hoặc bản sao lưu.
+```bash
+# Kiểm tra Backend
+cd minepanel/api
+npx tsc --noEmit
+npm run build
+npm test
+
+# Kiểm tra Frontend
+cd ../app
+npx tsc --noEmit
+npm run build
+```

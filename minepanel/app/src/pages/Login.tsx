@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Form, Input, Button, Typography, Checkbox, Alert } from '../custom-ui';
+import { Form, Input, Button, Typography, Checkbox, Alert, Modal } from '../custom-ui';
 import { UserOutlined, LockOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -10,6 +10,8 @@ const { Title, Text } = Typography;
 const Login: React.FC = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
+  const [forgotModalOpen, setForgotModalOpen] = useState(false);
   const navigate = useNavigate();
   const { login } = useAuth();
   const { t } = useLanguage();
@@ -17,17 +19,26 @@ const Login: React.FC = () => {
   const onFinish = async (values: { email: string; password: string }) => {
     setLoading(true);
     setError('');
-    if (!values.email || !values.password) {
+    const email = (values.email || '').trim();
+    const password = values.password || '';
+    if (!email || !password) {
       setError('Tài khoản không hợp lệ');
       setLoading(false);
       return;
     }
     try {
-      await login(values.email, values.password);
+      await login(email, password, rememberMe);
       navigate('/');
     } catch (err: any) {
       console.error(err);
-      setError('Tài khoản không hợp lệ');
+      const apiMessage = err?.response?.data?.message;
+      if (Array.isArray(apiMessage)) {
+        setError(apiMessage.join(', '));
+      } else if (typeof apiMessage === 'string') {
+        setError(apiMessage);
+      } else {
+        setError('Tài khoản không hợp lệ');
+      }
     } finally {
       setLoading(false);
     }
@@ -85,8 +96,22 @@ const Login: React.FC = () => {
           </Form.Item>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <Checkbox><Text style={{ fontSize: 13 }}>{t('login.rememberMe')}</Text></Checkbox>
-            <a href="#" style={{ fontSize: 13, color: '#009688' }}>{t('login.forgotPassword')}</a>
+            <Checkbox
+              checked={rememberMe}
+              onChange={(e: any) => setRememberMe(!!e?.target?.checked)}
+            >
+              <Text style={{ fontSize: 13 }}>{t('login.rememberMe')}</Text>
+            </Checkbox>
+            <a
+              href="#forgot-password"
+              onClick={(e) => {
+                e.preventDefault();
+                setForgotModalOpen(true);
+              }}
+              style={{ fontSize: 13, color: '#009688' }}
+            >
+              {t('login.forgotPassword')}
+            </a>
           </div>
 
           <Button
@@ -104,9 +129,32 @@ const Login: React.FC = () => {
           Minepanel v0.1.0 · © 2026
         </Text>
       </div>
+
+      <Modal
+        title={t('login.forgotPassword')}
+        open={forgotModalOpen}
+        onCancel={() => setForgotModalOpen(false)}
+        footer={[
+          <Button key="close" type="primary" onClick={() => setForgotModalOpen(false)}>
+            Đã hiểu
+          </Button>,
+        ]}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 8 }}>
+          <Alert
+            type="info"
+            showIcon
+            message="Hướng dẫn khôi phục mật khẩu Minepanel"
+            description="Vì lý do bảo mật máy chủ tự lưu trữ (Self-Hosted), mật khẩu quản trị viên chỉ có thể được đặt lại bởi Quản trị viên hệ thống (Administrator) hoặc qua dòng lệnh máy chủ Linux."
+          />
+          <div style={{ fontSize: 13, color: '#555', lineHeight: 1.6 }}>
+            <div><strong>Cách 1:</strong> Liên hệ tài khoản <code>Administrator</code> để cập nhật mật khẩu trong mục <strong>Quản lý Tài khoản (/users)</strong>.</div>
+            <div style={{ marginTop: 6 }}><strong>Cách 2 (Máy chủ Linux):</strong> Chạy lệnh đặt lại mật khẩu quản trị mặc định trên terminal máy chủ.</div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };
 
 export default Login;
-

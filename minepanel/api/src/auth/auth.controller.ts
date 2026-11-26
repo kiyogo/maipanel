@@ -1,7 +1,8 @@
-import { Controller, Post, Get, Body, Request, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Body, Request, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { LoginDto }    from './login.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { UpdateProfileDto } from '../users/user.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -18,5 +19,12 @@ export class AuthController {
   @Get('profile')
   getProfile(@Request() req: any) {
     return this.authService.getProfile(req.user.id);
+  }
+
+  // PATCH /api/v1/auth/profile (cập nhật tên hoặc đổi mật khẩu)
+  @UseGuards(JwtAuthGuard)
+  @Patch('profile')
+  updateProfile(@Request() req: any, @Body() dto: UpdateProfileDto) {
+    return this.authService.updateProfile(req.user.id, dto);
   }
 }

@@ -31,3 +31,15 @@ Thumbs.db
 # Reference projects
 1panel/
 serverkit/
+
+# Compiled binaries and local runtime/audit scratch files
+*.exe
+kpanel/data/
+kpanel/launcher/
+kpanel/mock_server.js
+kpanel/audit_verification.js
+kpanel/full_system_test.js
+kpanel/test_audit.js
+kpanel/test_deep_audit.js
+kpanel/package.json
+kpanel/package-lock.json

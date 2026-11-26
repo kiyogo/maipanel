@@ -79,17 +79,14 @@ export function useAppearanceSettings() {
 
   // Update a single setting
   const updateSetting = useCallback(<K extends keyof AppearanceSettings>(key: K, value: AppearanceSettings[K]) => {
-    setSettings((prev) => {
-      const next = { ...prev, [key]: value };
-      try {
-        localStorage.setItem(STORAGE_KEYS[key], String(value));
-        // Dispatch storage event so other components or tabs sync immediately
-        window.dispatchEvent(new Event('kiyovn-settings-updated'));
-      } catch (err) {
-        console.error('Failed to save appearance settings to localStorage:', err);
-      }
-      return next;
-    });
+    setSettings((prev) => ({ ...prev, [key]: value }));
+    try {
+      localStorage.setItem(STORAGE_KEYS[key], String(value));
+      // Dispatch storage event so other components or tabs sync immediately
+      window.dispatchEvent(new Event('kiyovn-settings-updated'));
+    } catch (err) {
+      console.error('Failed to save appearance settings to localStorage:', err);
+    }
   }, []);
 
   const saveSettings = useCallback((next: AppearanceSettings) => {

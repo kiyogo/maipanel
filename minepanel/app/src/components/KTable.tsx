@@ -35,8 +35,11 @@ export function KTable<T extends object>({
     }
   }, [pagination]);
 
-  // Click outside to deselect
+  // Click outside to deselect (only active when rows are actually selected)
+  const hasSelectedRows = Boolean(rest.rowSelection?.selectedRowKeys && rest.rowSelection.selectedRowKeys.length > 0);
   useEffect(() => {
+    if (!hasSelectedRows) return;
+
     const handleGlobalClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (!target) return;
@@ -63,14 +66,14 @@ export function KTable<T extends object>({
       }
 
       // Trigger deselection if rowSelection is active
-      if (rest.rowSelection && rest.rowSelection.onChange) {
+      if (rest.rowSelection && rest.rowSelection.onChange && rest.rowSelection.selectedRowKeys?.length) {
         rest.rowSelection.onChange([], [], { type: 'all' });
       }
     };
 
     window.addEventListener('mousedown', handleGlobalClick);
     return () => window.removeEventListener('mousedown', handleGlobalClick);
-  }, [rest.rowSelection]);
+  }, [hasSelectedRows, rest.rowSelection]);
 
   const mergedPagination = pagination === false ? false : {
     ...(typeof pagination === 'object' ? pagination : {}),

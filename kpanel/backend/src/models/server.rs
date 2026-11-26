@@ -4,6 +4,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[serde(rename_all = "camelCase")]
 pub struct Server {
     pub id: Uuid,
     pub name: String,
@@ -26,6 +27,7 @@ pub struct Server {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateServerDto {
     pub name: String,
     pub ip: String,
@@ -45,6 +47,7 @@ pub struct CreateServerDto {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateServerDto {
     pub name: Option<String>,
     pub ip: Option<String>,

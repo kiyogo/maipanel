@@ -93,14 +93,24 @@ pub async fn update(
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Không tìm thấy người dùng #{}", id)))?;
 
-    let email = payload.email.unwrap_or(existing.email);
+    let email = payload.email.unwrap_or(existing.email.clone());
+    if email != existing.email {
+        let dup: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM users WHERE email = $1 AND id <> $2")
+            .bind(&email)
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?;
+        if dup.is_some() {
+            return Err(AppError::BadRequest("Email đã được sử dụng".to_string()));
+        }
+    }
     let name = payload.name.unwrap_or(existing.name);
     let role = payload.role.unwrap_or(existing.role);
     let is_active = payload.is_active.unwrap_or(existing.is_active);
     let updated_at = Utc::now();
 
-    let password = if let Some(p) = payload.password {
-        bcrypt::hash(&p, 10)?
+    let password = if let Some(p) = payload.password.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        bcrypt::hash(p, 10)?
     } else {
         existing.password
     };

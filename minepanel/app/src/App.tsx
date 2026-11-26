@@ -1,5 +1,20 @@
 import React, { useState, useEffect } from 'react';
-import { Layout, Menu, Avatar, Dropdown, Space, Typography, Spin, ConfigProvider, Empty } from './custom-ui';
+import {
+  Layout,
+  Menu,
+  Avatar,
+  Dropdown,
+  Space,
+  Typography,
+  Spin,
+  ConfigProvider,
+  Empty,
+  Modal,
+  Input,
+  Button,
+  Tag,
+  message,
+} from './custom-ui';
 import type { MenuProps } from './custom-ui';
 import {
   CloudServerOutlined,
@@ -17,7 +32,6 @@ import {
 import { BrowserRouter as Router, Routes, Route, Link, useLocation, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { useLanguage } from './context/LanguageContext';
-import Files from './pages/Files';
 import Login from './pages/Login';
 import MinecraftPanel from './pages/MinecraftPanel';
 
@@ -25,7 +39,7 @@ const { Sider, Content, Header } = Layout;
 const { Text } = Typography;
 
 // ===== Dynamic Menu items generator =====
-const getNavItems = (t: (key: string) => string): MenuProps['items'] => [
+const getNavItems = (_t: (key: string) => string): MenuProps['items'] => [
   { key: '/overview', icon: <RocketOutlined />, label: <Link to="/overview">Tổng quan</Link> },
   { key: '/software', icon: <AppstoreOutlined />, label: <Link to="/software">Phần mềm</Link> },
   { key: '/console', icon: <CodeOutlined />, label: <Link to="/console">Dòng lệnh</Link> },
@@ -42,10 +56,17 @@ const getUserMenuItems = (t: (key: string) => string): MenuProps['items'] => [
 ];
 
 // ===== Error Boundary =====
-class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
-  constructor(props: any) { super(props); this.state = { hasError: false, error: null }; }
-  static getDerivedStateFromError(error: Error) { return { hasError: true, error }; }
-  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) { console.error("Error Boundary caught:", error, errorInfo); }
+class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
+  constructor(props: any) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('Error Boundary caught:', error, errorInfo);
+  }
   render() {
     if (this.state.hasError) {
       return (
@@ -64,15 +85,22 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
 const AppLayout: React.FC = () => {
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, updateProfile, logout } = useAuth();
 
-  // Detect when sticky elements touch the bottom to toggle border radius
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileName, setProfileName] = useState(user?.name || '');
+  const [profileEmail, setProfileEmail] = useState(user?.email || '');
+  const [profilePassword, setProfilePassword] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+
+  // Detect when sticky elements touch the bottom to toggle border radius (lightweight rAF scroll/resize only)
   useEffect(() => {
-    const handleScroll = () => {
+    let rafId: number | null = null;
+    const checkStuck = () => {
+      rafId = null;
       const paginations = document.querySelectorAll('.ant-pagination-container, .ant-pagination');
-      paginations.forEach(p => {
+      paginations.forEach((p) => {
         const rect = p.getBoundingClientRect();
-        // If bottom of pagination matches bottom of viewport, it is stuck
         if (Math.abs(rect.bottom - window.innerHeight) <= 1) {
           p.classList.add('is-stuck');
         } else {
@@ -81,36 +109,22 @@ const AppLayout: React.FC = () => {
       });
     };
 
-    window.addEventListener('scroll', handleScroll);
-    window.addEventListener('resize', handleScroll);
-    handleScroll(); // Check on mount
+    const handleScrollOrResize = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(checkStuck);
+      }
+    };
 
-    // Catch layout changes (like switching tabs)
-    const resizeObserver = new ResizeObserver(() => {
-      handleScroll();
-    });
-    resizeObserver.observe(document.body);
-
-    // Catch DOM updates (new elements rendering) with a small debounce
-    let timeout: ReturnType<typeof setTimeout>;
-    const mutationObserver = new MutationObserver(() => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        handleScroll();
-      }, 50);
-    });
-    mutationObserver.observe(document.body, { childList: true, subtree: true });
-
-    // Fallback interval to ensure it's never stuck in the wrong state
-    const interval = setInterval(handleScroll, 200);
+    window.addEventListener('scroll', handleScrollOrResize, { passive: true, capture: true });
+    window.addEventListener('resize', handleScrollOrResize, { passive: true });
+    handleScrollOrResize();
 
     return () => {
-      window.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', handleScroll);
-      resizeObserver.disconnect();
-      mutationObserver.disconnect();
-      clearTimeout(timeout);
-      clearInterval(interval);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
     };
   }, []);
 
@@ -118,6 +132,44 @@ const AppLayout: React.FC = () => {
     if (info.key === 'logout') {
       logout();
       navigate('/login');
+    } else if (info.key === 'profile') {
+      setProfileName(user?.name || '');
+      setProfileEmail(user?.email || '');
+      setProfilePassword('');
+      setProfileOpen(true);
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    const cleanName = profileName.trim();
+    const cleanEmail = profileEmail.trim();
+    if (!cleanName || !cleanEmail) {
+      message.warning('Họ tên và Email không được để trống');
+      return;
+    }
+    if (profilePassword && profilePassword.length < 6) {
+      message.warning('Mật khẩu mới phải có ít nhất 6 ký tự');
+      return;
+    }
+
+    setProfileSaving(true);
+    try {
+      const payload: { name?: string; email?: string; password?: string } = {
+        name: cleanName,
+        email: cleanEmail,
+      };
+      if (profilePassword) {
+        payload.password = profilePassword;
+      }
+      await updateProfile(payload);
+      message.success('Đã cập nhật hồ sơ cá nhân thành công!');
+      setProfileOpen(false);
+      setProfilePassword('');
+    } catch (err: any) {
+      const apiMsg = err?.response?.data?.message;
+      message.error(Array.isArray(apiMsg) ? apiMsg.join(', ') : apiMsg || 'Không thể cập nhật hồ sơ');
+    } finally {
+      setProfileSaving(false);
     }
   };
 
@@ -148,21 +200,29 @@ const AppLayout: React.FC = () => {
         }}
       >
         {/* Logo */}
-        <div style={{
-          height: 48,
-          display: 'flex',
-          alignItems: 'center',
-          paddingLeft: 20,
-          borderBottom: '1px solid #E0E0E0',
-          gap: 10,
-          overflow: 'hidden',
-        }}>
-          <div style={{
-            width: 28, height: 28, borderRadius: 6,
-            background: '#009688',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            flexShrink: 0,
-          }}>
+        <div
+          style={{
+            height: 48,
+            display: 'flex',
+            alignItems: 'center',
+            paddingLeft: 20,
+            borderBottom: '1px solid #E0E0E0',
+            gap: 10,
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 6,
+              background: '#009688',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
             <span style={{ color: '#fff', fontWeight: 700, fontSize: 14 }}>M</span>
           </div>
           {!collapsed && (
@@ -173,9 +233,11 @@ const AppLayout: React.FC = () => {
         <Menu
           mode="inline"
           selectedKeys={[
-            location.pathname.startsWith('/players') ? '/players' :
-            location.pathname === '/' ? '/overview' :
-            location.pathname
+            location.pathname.startsWith('/players')
+              ? '/players'
+              : location.pathname === '/'
+                ? '/overview'
+                : location.pathname,
           ]}
           items={navItems}
           style={{ background: 'transparent', border: 'none', marginTop: 6 }}
@@ -183,20 +245,31 @@ const AppLayout: React.FC = () => {
       </Sider>
 
       {/* Main */}
-      <Layout style={{ marginLeft: collapsed ? 80 : 220, transition: 'margin-left 0.15s ease', height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-        {/* Header */}
-        <Header style={{
-          background: '#FFFFFF',
-          borderBottom: '1px solid #E0E0E0',
-          padding: '0 16px',
+      <Layout
+        style={{
+          marginLeft: collapsed ? 80 : 220,
+          transition: 'margin-left 0.15s ease',
+          height: '100vh',
+          overflow: 'hidden',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          height: 48,
-          position: 'sticky',
-          top: 0,
-          zIndex: 100,
-        }}>
+          flexDirection: 'column',
+        }}
+      >
+        {/* Header */}
+        <Header
+          style={{
+            background: '#FFFFFF',
+            borderBottom: '1px solid #E0E0E0',
+            padding: '0 16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            height: 48,
+            position: 'sticky',
+            top: 0,
+            zIndex: 100,
+          }}
+        >
           <div
             onClick={() => setCollapsed(!collapsed)}
             style={{ cursor: 'pointer', color: '#757575', fontSize: 18, lineHeight: 1 }}
@@ -231,6 +304,60 @@ const AppLayout: React.FC = () => {
           </ErrorBoundary>
         </Content>
       </Layout>
+
+      {/* Profile Modal */}
+      <Modal
+        title={t('menu.profile')}
+        open={profileOpen}
+        onCancel={() => setProfileOpen(false)}
+        footer={[
+          <Button key="cancel" onClick={() => setProfileOpen(false)}>
+            Hủy
+          </Button>,
+          <Button key="save" type="primary" loading={profileSaving} onClick={handleSaveProfile}>
+            Lưu thay đổi
+          </Button>,
+        ]}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 8 }}>
+          <div>
+            <Text strong style={{ display: 'block', marginBottom: 4 }}>
+              Vai trò hệ thống
+            </Text>
+            <Tag color="blue">{user?.role || 'Administrator'}</Tag>
+          </div>
+          <div>
+            <Text strong style={{ display: 'block', marginBottom: 6 }}>
+              Họ và tên hiển thị
+            </Text>
+            <Input
+              value={profileName}
+              onChange={(e) => setProfileName(e.target.value)}
+              placeholder="Nhập tên hiển thị"
+            />
+          </div>
+          <div>
+            <Text strong style={{ display: 'block', marginBottom: 6 }}>
+              Địa chỉ Email đăng nhập
+            </Text>
+            <Input
+              value={profileEmail}
+              onChange={(e) => setProfileEmail(e.target.value)}
+              placeholder="admin@minepanel.com"
+            />
+          </div>
+          <div>
+            <Text strong style={{ display: 'block', marginBottom: 6 }}>
+              Mật khẩu mới (để trống nếu giữ nguyên)
+            </Text>
+            <Input.Password
+              value={profilePassword}
+              onChange={(e) => setProfilePassword(e.target.value)}
+              placeholder="Tối thiểu 6 ký tự"
+            />
+          </div>
+        </div>
+      </Modal>
     </Layout>
   );
 };
@@ -238,30 +365,24 @@ const AppLayout: React.FC = () => {
 // ===== Top Loading Bar =====
 const TopLoadingBar: React.FC = () => {
   const location = useLocation();
-  const [progress, setProgress] = useState(0);
   const [visible, setVisible] = useState(false);
+  const [progress, setProgress] = useState(0);
 
   useEffect(() => {
     setVisible(true);
-    setProgress(15);
+    setProgress(90);
 
-    const t1 = setTimeout(() => setProgress(35), 100);
-    const t2 = setTimeout(() => setProgress(65), 250);
-    const t3 = setTimeout(() => setProgress(85), 450);
-    const t4 = setTimeout(() => setProgress(100), 650);
-    const t5 = setTimeout(() => {
+    const t1 = setTimeout(() => setProgress(100), 180);
+    const t2 = setTimeout(() => {
       setVisible(false);
       setProgress(0);
-    }, 900);
+    }, 360);
 
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
-      clearTimeout(t3);
-      clearTimeout(t4);
-      clearTimeout(t5);
     };
-  }, [location]);
+  }, [location.pathname]);
 
   if (!visible) return null;
 
@@ -272,9 +393,9 @@ const TopLoadingBar: React.FC = () => {
         top: 0,
         left: 0,
         width: `${progress}%`,
-        height: '3px',
+        height: '2px',
         background: 'linear-gradient(to right, #009688, #00BCD4, #4CAF50)',
-        transition: 'width 0.25s ease-out',
+        transition: 'width 0.18s ease-out',
         zIndex: 99999,
         pointerEvents: 'none',
       }}

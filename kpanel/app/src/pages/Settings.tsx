@@ -3,6 +3,7 @@ import { Row, Col, Card, Form, Input, Select, Switch, Button, Typography, Divide
 import { SaveOutlined, UploadOutlined, PlusOutlined, DeleteOutlined, EyeOutlined, KeyOutlined, MailOutlined, BellOutlined, SafetyOutlined, CloudOutlined, ApiOutlined, MonitorOutlined, GlobalOutlined, ExperimentOutlined, RocketOutlined, DatabaseOutlined, WifiOutlined, PictureOutlined, BgColorsOutlined, ToolOutlined, AppstoreOutlined, ShoppingCartOutlined, DollarOutlined, SettingOutlined, FileTextOutlined, ThunderboltOutlined, CheckCircleOutlined, LinkOutlined, TeamOutlined } from '@ant-design/icons';
 import { KTable } from '../components/KTable';
 import { useLanguage } from '../context/LanguageContext';
+import { useAppearanceSettings } from '../hooks/useAppearanceSettings';
 import { settingsContentTranslations } from '../context/settingsTranslations';
 import { SettingsAppearance } from './SettingsAppearance';
 
@@ -13,9 +14,18 @@ const tzOptions = ['Asia/Ho_Chi_Minh','Asia/Tokyo','UTC','America/New_York','Eur
 
 const Settings: React.FC = () => {
   const { language, setLanguage, t } = useLanguage();
+  const { settings: appearanceSettings, saveSettings } = useAppearanceSettings();
   const [activeTab, setActiveTab] = useState('general');
   const [form] = Form.useForm();
-  const [notifForm] = Form.useForm();
+  const [plugins, setPlugins] = useState([
+    { key: '1', name: 'Git Deploy', version: '1.2.0', author: 'Kpanel Team', status: 'active' },
+    { key: '2', name: 'Cron Manager', version: '2.0.1', author: 'Kpanel Team', status: 'active' },
+    { key: '3', name: 'WebStats', version: '1.0.0', author: 'Community Developer', status: 'inactive' },
+  ]);
+  const [installedApps, setInstalledApps] = useState<Record<string, boolean>>({
+    'Docker Manager': true,
+    'SSL Auto Renew': true,
+  });
 
   // Helper to get settings content translation
   const sc = (key: string): string => {
@@ -173,7 +183,7 @@ const Settings: React.FC = () => {
           <Col xs={24} md={12}>
             <Card title={<Text strong>{sc('testEmail')}</Text>}>
               <Form.Item label={sc('testEmailTo')}><Input placeholder="test@example.com" /></Form.Item>
-              <Button icon={<MailOutlined />}>{sc('sendTestEmail')}</Button>
+              <Button icon={<MailOutlined />} onClick={() => message.success(t('settings.successSave'))}>{sc('sendTestEmail')}</Button>
             </Card>
           </Col>
         </Row>
@@ -378,7 +388,7 @@ const Settings: React.FC = () => {
         <Row gutter={[16, 16]}>
           <Col xs={24} md={12}>
             <Card title={<Text strong>{sc('themeSettings')}</Text>}>
-              <div style={{display:'flex',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid #F0F0F0'}}><Text>{sc('darkMode')}</Text><Switch /></div>
+              <div style={{display:'flex',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid #F0F0F0'}}><Text>{sc('darkMode')}</Text><Switch checked={appearanceSettings.theme === 'dark'} onChange={(checked) => saveSettings({ ...appearanceSettings, theme: checked ? 'dark' : 'light' })} /></div>
               <div style={{display:'flex',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid #F0F0F0'}}><Text>{sc('primaryColor')}</Text><ColorPicker defaultValue="#009688" /></div>
               <div style={{display:'flex',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid #F0F0F0'}}><Text>{sc('bgColor')}</Text><ColorPicker defaultValue="#FDFDFD" /></div>
               <div style={{display:'flex',justifyContent:'space-between',padding:'10px 0'}}><Text>{sc('fontSize')}</Text><InputNumber min={12} max={20} defaultValue={14} style={{ width: 80 }} /></div>
@@ -444,7 +454,7 @@ const Settings: React.FC = () => {
             <Card title={<Text strong>{sc('cacheManagement')}</Text>}>
               <Statistic title={sc('hitRate')} value={94.2} suffix="%" valueStyle={{ color: '#009688' }} />
               <Statistic title={sc('cacheRamUsed')} value={128} suffix="MB" style={{ marginTop: 12 }} />
-              <Button type="primary" style={{ marginTop: 16 }} icon={<DeleteOutlined />}>{sc('clearCache')}</Button>
+              <Button type="primary" style={{ marginTop: 16 }} icon={<DeleteOutlined />} onClick={() => message.success(t('settings.successSave'))}>{sc('clearCache')}</Button>
             </Card>
           </Col>
           <Col xs={24} md={12}>
@@ -466,7 +476,7 @@ const Settings: React.FC = () => {
               <div style={{display:'flex',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid #F0F0F0'}}><Text>{sc('autoUpdate')}</Text><Switch defaultChecked /></div>
               <div style={{display:'flex',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid #F0F0F0'}}><Text>{sc('currentVersion')}</Text><Tag color="green" style={{borderRadius:4}}>v2.0.0 ({sc('latestTag')})</Tag></div>
               <div style={{display:'flex',justifyContent:'space-between',padding:'10px 0'}}><Text>{sc('lastCheck')}</Text><Text style={{color:'#999',fontSize:12}}>2026-06-17 06:00</Text></div>
-              <Button type="primary" icon={<ToolOutlined />} style={{marginTop:12}}>{sc('checkUpdates')}</Button>
+              <Button type="primary" icon={<ToolOutlined />} style={{marginTop:12}} onClick={() => message.info(`${sc('currentVersion')}: v2.0.0 (${sc('latestTag')})`)}>{sc('checkUpdates')}</Button>
             </Card>
           </Col>
           <Col xs={24} md={12}>
@@ -486,20 +496,23 @@ const Settings: React.FC = () => {
           <Alert message={sc('marketplaceInfo')} type="info" showIcon style={{marginBottom:16,borderRadius:6}} />
           <Row gutter={[16, 16]}>
             {[
-              {name:'Docker Manager',desc:sc('dockerManagerDesc'),installed:true,price:sc('free')},
-              {name:'SSL Auto Renew',desc:sc('sslAutoDesc'),installed:true,price:sc('free')},
-              {name:'Backup Pro',desc:sc('backupProDesc'),installed:false,price:'$9.99'+sc('perMonth')},
-              {name:'AI Assistant',desc:sc('aiAssistantDesc'),installed:false,price:'$14.99'+sc('perMonth')},
-              {name:'Monitoring Plus',desc:sc('monitoringPlusDesc'),installed:false,price:'$4.99'+sc('perMonth')},
-              {name:'White Label',desc:sc('whiteLabelDesc'),installed:false,price:'$19.99'+sc('perMonth')},
-            ].map((p,i)=>(
+              {name:'Docker Manager',desc:sc('dockerManagerDesc'),price:sc('free')},
+              {name:'SSL Auto Renew',desc:sc('sslAutoDesc'),price:sc('free')},
+              {name:'Backup Pro',desc:sc('backupProDesc'),price:'$9.99'+sc('perMonth')},
+              {name:'AI Assistant',desc:sc('aiAssistantDesc'),price:'$14.99'+sc('perMonth')},
+              {name:'Monitoring Plus',desc:sc('monitoringPlusDesc'),price:'$4.99'+sc('perMonth')},
+              {name:'White Label',desc:sc('whiteLabelDesc'),price:'$19.99'+sc('perMonth')},
+            ].map((p,i)=>{
+              const isInstalled = !!installedApps[p.name];
+              return (
               <Col xs={24} sm={12} md={8} key={i}>
-                <Card size="small" title={<Text strong>{p.name}</Text>} extra={<Tag color={p.installed?'green':'blue'} style={{borderRadius:4}}>{p.installed?sc('installed'):p.price}</Tag>}>
+                <Card size="small" title={<Text strong>{p.name}</Text>} extra={<Tag color={isInstalled?'green':'blue'} style={{borderRadius:4}}>{isInstalled?sc('installed'):p.price}</Tag>}>
                   <Text style={{color:'#757575',fontSize:12}}>{p.desc}</Text>
-                  <div style={{marginTop:8}}><Button size="small" type={p.installed?'default':'primary'}>{p.installed?sc('uninstall'):sc('installNow')}</Button></div>
+                  <div style={{marginTop:8}}><Button size="small" type={isInstalled?'default':'primary'} onClick={() => { setInstalledApps(prev => ({ ...prev, [p.name]: !prev[p.name] })); message.success(t('settings.successSave')); }}>{isInstalled?sc('uninstall'):sc('installNow')}</Button></div>
                 </Card>
               </Col>
-            ))}
+              );
+            })}
           </Row>
         </Card>
       ),
@@ -511,16 +524,12 @@ const Settings: React.FC = () => {
           <div style={{ padding: 16 }}>
             <Alert message={sc('pluginsInfo')} type="info" showIcon style={{borderRadius:6}} />
           </div>
-          <KTable viewKeyPrefix="settings-plugins" dataSource={[
-            {key:'1',name:'Git Deploy',version:'1.2.0',author:'Kpanel Team',status:'active'},
-            {key:'2',name:'Cron Manager',version:'2.0.1',author:'Kpanel Team',status:'active'},
-            {key:'3',name:'WebStats',version:'1.0.0',author:'Community Developer',status:'inactive'},
-          ]} columns={[
+          <KTable viewKeyPrefix="settings-plugins" dataSource={plugins} columns={[
             {title:sc('pluginName'),dataIndex:'name',key:'name',render:(v:string)=><Text strong>{v}</Text>},
             {title:sc('pluginVersion'),dataIndex:'version',key:'version'},
             {title:sc('pluginAuthor'),dataIndex:'author',key:'author'},
             {title:sc('pluginStatus'),dataIndex:'status',key:'status',render:(v:string)=><Tag color={v==='active'?'green':'default'} style={{borderRadius:4}}>{v==='active'?sc('pluginActive'):sc('pluginInactive')}</Tag>},
-            {title:'',key:'a',render:(_:any,r:any)=><Switch size="small" checked={r.status==='active'}/>},
+            {title:'',key:'a',render:(_:any,r:any)=><Switch size="small" checked={r.status==='active'} onChange={(checked) => { setPlugins(prev => prev.map(p => p.key === r.key ? { ...p, status: checked ? 'active' : 'inactive' } : p)); message.success(t('settings.successSave')); }} />},
           ]} pagination={false} size="small" />
         </Card>
       ),
@@ -636,7 +645,7 @@ const Settings: React.FC = () => {
               <Form.Item label={sc('serverEnv')}><Select options={[{label:sc('envDev'),value:'dev'},{label:sc('envStaging'),value:'staging'},{label:sc('envProd'),value:'prod'}]} /></Form.Item>
               <Button type="primary" icon={<SaveOutlined />} onClick={showSaveMessage}>{sc('saveBtn')}</Button>
               <Divider />
-              <Button danger icon={<DeleteOutlined />}>{sc('resetDefaults')}</Button>
+              <Button danger icon={<DeleteOutlined />} onClick={() => { form.resetFields(); setLanguage('vi'); saveSettings({ ...appearanceSettings, theme: 'light', language: 'vi' }); message.info(t('settings.successSave')); }}>{sc('resetDefaults')}</Button>
             </Card>
           </Col>
           <Col xs={24} md={12}>

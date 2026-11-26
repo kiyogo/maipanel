@@ -1,15 +1,30 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { Typography, Select, message } from '../custom-ui';
-import { CodeOutlined } from '@ant-design/icons';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { Typography, Select, Button, Space, Tag } from '../custom-ui';
+import { CodeOutlined, ReloadOutlined, ClearOutlined } from '@ant-design/icons';
 import { serversApi } from '../api/endpoints';
 import { useLanguage } from '../context/LanguageContext';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 interface TerminalLine {
   text: string;
   color: string;
 }
+
+type ConnStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
+
+const stripAnsi = (str: string) => str.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+
+const buildWsUrl = (serverId: string) => {
+  const apiUrl = (import.meta as any).env?.VITE_API_URL as string | undefined;
+  const encoded = encodeURIComponent(serverId);
+  if (apiUrl && /^https?:\/\//.test(apiUrl)) {
+    const wsBase = apiUrl.replace(/^http/, 'ws').replace(/\/$/, '');
+    return `${wsBase}/ws/terminal/${encoded}`;
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/api/v1/ws/terminal/${encoded}`;
+};
 
 const Terminal: React.FC = () => {
   const { t } = useLanguage();
@@ -17,16 +32,23 @@ const Terminal: React.FC = () => {
   const [selectedServer, setSelectedServer] = useState<string>('');
   const [inputVal, setInputVal] = useState('');
   const [history, setHistory] = useState<TerminalLine[]>([]);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const [cmdHistory, setCmdHistory] = useState<string[]>([]);
+  const [cmdIndex, setCmdIndex] = useState<number>(-1);
+  const [status, setStatus] = useState<ConnStatus>('disconnected');
+  const [reconnectTick, setReconnectTick] = useState(0);
 
-  // Load danh sách servers để chọn SSH
+  const wsRef = useRef<WebSocket | null>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     const fetchServers = async () => {
       try {
         const res = await serversApi.getAll();
-        setServers(res.data);
-        if (res.data.length > 0) {
-          setSelectedServer(res.data[0].name);
+        const list = Array.isArray(res.data) ? res.data : [];
+        setServers(list);
+        if (list.length > 0) {
+          setSelectedServer(prev => prev || list[0].name);
         }
       } catch (err) {
         console.error(err);
@@ -35,140 +57,185 @@ const Terminal: React.FC = () => {
     fetchServers();
   }, []);
 
-  // Thiết lập ban đầu khi đổi server
+  const appendOutput = useCallback((raw: string) => {
+    const hasClear = raw.includes('\x1b[2J');
+    const clean = stripAnsi(raw.replace(/\x1b\[2J\x1b\[H/g, '')).replace(/\r\n/g, '\n').replace(/\r/g, '');
+    const parts = clean.split('\n');
+    const lines: TerminalLine[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const text = parts[i];
+      if (i === 0 && text === '' && parts.length > 1) continue;
+      let color = '#d4d4d4';
+      if (text.startsWith('===')) color = '#4CAF50';
+      else if (text.includes('root@') && text.endsWith('$ ')) color = '#009688';
+      else if (text.startsWith('bash:') || text.startsWith('sh:') || text.includes('No such file') || text.includes('not found')) color = '#F44336';
+      lines.push({ text, color });
+    }
+    setHistory(prev => (hasClear ? lines : [...prev, ...lines]));
+  }, []);
+
   useEffect(() => {
     if (!selectedServer) return;
-    setHistory([
-      { text: `Connecting to ${selectedServer} via SSH on port 22...`, color: '#009688' },
-      { text: `Connection established. Welcome to Ubuntu 22.04 LTS (GNU/Linux 5.15.0-x86_64)`, color: '#888' },
-      { text: `Last login: ${new Date().toLocaleString()} from kpanel-client`, color: '#888' },
-      { text: `Type 'help' to see list of simulated commands.`, color: '#FF9800' },
-      { text: `root@${selectedServer.toLowerCase()}:~$ `, color: '#009688' },
-    ]);
-  }, [selectedServer]);
+    if (wsRef.current) {
+      wsRef.current.close(1000);
+      wsRef.current = null;
+    }
 
-  // Cuộn xuống cuối terminal
+    setStatus('connecting');
+    setHistory([{ text: `Connecting to ${selectedServer} via WebSocket...`, color: '#FF9800' }]);
+
+    const ws = new WebSocket(buildWsUrl(selectedServer));
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      if (wsRef.current !== ws) return;
+      setStatus('connected');
+    };
+
+    ws.onmessage = (ev) => {
+      if (wsRef.current !== ws) return;
+      appendOutput(String(ev.data || ''));
+    };
+
+    ws.onerror = () => {
+      if (wsRef.current !== ws) return;
+      setStatus('error');
+      setHistory(prev => [...prev, { text: 'WebSocket connection error.', color: '#F44336' }]);
+    };
+
+    ws.onclose = () => {
+      if (wsRef.current !== ws) return;
+      setStatus(prev => (prev === 'error' ? 'error' : 'disconnected'));
+    };
+
+    return () => {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close(1000);
+      }
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+      }
+    };
+  }, [selectedServer, reconnectTick, appendOutput]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [history]);
 
   const handleCommand = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (cmdHistory.length === 0) return;
+      const nextIdx = cmdIndex < 0 ? cmdHistory.length - 1 : Math.max(0, cmdIndex - 1);
+      setCmdIndex(nextIdx);
+      setInputVal(cmdHistory[nextIdx]);
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (cmdIndex < 0) return;
+      if (cmdIndex >= cmdHistory.length - 1) {
+        setCmdIndex(-1);
+        setInputVal('');
+      } else {
+        const nextIdx = cmdIndex + 1;
+        setCmdIndex(nextIdx);
+        setInputVal(cmdHistory[nextIdx]);
+      }
+      return;
+    }
     if (e.key === 'Enter') {
       const command = inputVal.trim();
-      if (!command) return;
-
-      const newHistory = [...history];
-      // Cập nhật dòng lệnh vừa gõ (ghi đè vào prompt cuối cùng)
-      if (newHistory.length > 0) {
-        newHistory[newHistory.length - 1].text += command;
-      }
-
-      const cmdLower = command.toLowerCase();
-      let output: TerminalLine[] = [];
-
-      if (cmdLower === 'clear') {
-        setHistory([{ text: `root@${selectedServer.toLowerCase()}:~$ `, color: '#009688' }]);
-        setInputVal('');
-        return;
-      } else if (cmdLower === 'help') {
-        output = [
-          { text: 'Available simulated commands:', color: '#bbb' },
-          { text: '  uptime     - Show server uptime', color: '#888' },
-          { text: '  df -h      - Show disk space usage', color: '#888' },
-          { text: '  docker ps  - List running containers', color: '#888' },
-          { text: '  free -m    - Show RAM usage in MB', color: '#888' },
-          { text: '  uname -a   - Show kernel and system info', color: '#888' },
-          { text: '  ls         - List files in current directory', color: '#888' },
-          { text: '  whoami     - Show current user', color: '#888' },
-          { text: '  clear      - Clear terminal screen', color: '#888' },
-        ];
-      } else if (cmdLower === 'uptime') {
-        output = [{ text: ` 12:50:31 up 18 days, 11:45,  1 user,  load average: 0.12, 0.28, 0.31`, color: '#bbb' }];
-      } else if (cmdLower === 'df -h') {
-        output = [
-          { text: 'Filesystem      Size  Used Avail Use% Mounted on', color: '#bbb' },
-          { text: '/dev/sda1        80G   32G   48G  40% /', color: '#bbb' },
-          { text: 'tmpfs           3.9G     0  3.9G   0% /dev/shm', color: '#bbb' },
-        ];
-      } else if (cmdLower === 'docker ps') {
-        output = [
-          { text: 'CONTAINER ID   IMAGE                 COMMAND                  CREATED        STATUS        PORTS     NAMES', color: '#bbb' },
-          { text: 'a12b3c4d5e6f   postgres:16-alpine    "docker-entrypoint.s…"   2 days ago     Up 48 hours             kpanel_postgres', color: '#bbb' },
-          { text: 'f98e7d6c5b4a   redis:alpine          "docker-entrypoint.s…"   2 days ago     Up 48 hours             kpanel_redis', color: '#bbb' },
-        ];
-      } else if (cmdLower === 'free -m') {
-        output = [
-          { text: '               total        used        free      shared  buff/cache   available', color: '#bbb' },
-          { text: 'Mem:            8048        3211        1244         112        3593        4420', color: '#bbb' },
-          { text: 'Swap:           2048         102        1946', color: '#bbb' },
-        ];
-      } else if (cmdLower === 'uname -a') {
-        output = [{ text: `Linux ${selectedServer.toLowerCase()} 5.15.0-88-generic #98-Ubuntu SMP Mon Oct 2 15:18:56 UTC 2023 x86_64 x86_64 x86_64 GNU/Linux`, color: '#bbb' }];
-      } else if (cmdLower === 'whoami') {
-        output = [{ text: 'root', color: '#bbb' }];
-      } else if (cmdLower === 'ls') {
-        output = [{ text: 'apps/  backups/  docker-compose.yml  logs/  nginx.conf  website/', color: '#4CAF50' }];
-      } else {
-        output = [{ text: `bash: ${command}: command not found`, color: '#F44336' }];
-      }
-
-      // Đẩy output vào history, sau đó chèn prompt mới
-      setHistory([
-        ...newHistory,
-        ...output,
-        { text: `root@${selectedServer.toLowerCase()}:~$ `, color: '#009688' },
-      ]);
       setInputVal('');
+      setCmdIndex(-1);
+
+      if (!command) return;
+      setCmdHistory(prev => [...prev, command]);
+
+      // Echo typed command onto current prompt line
+      setHistory(prev => {
+        const next = [...prev];
+        if (next.length > 0 && next[next.length - 1].text.endsWith('$ ')) {
+          next[next.length - 1] = {
+            ...next[next.length - 1],
+            text: next[next.length - 1].text + command,
+          };
+        } else {
+          next.push({ text: `$ ${command}`, color: '#009688' });
+        }
+        return next;
+      });
+
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(command);
+      } else {
+        setHistory(prev => [...prev, { text: 'Not connected. Click Reconnect to establish a WebSocket session.', color: '#F44336' }]);
+      }
     }
   };
 
   const serverOptions = servers.map(s => ({ label: s.name, value: s.name }));
+  const statusTagColor = status === 'connected' ? 'green' : status === 'connecting' ? 'orange' : 'red';
+  const statusLabel = status === 'connected' ? 'Connected' : status === 'connecting' ? 'Connecting...' : status === 'error' ? 'Error' : 'Disconnected';
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-
-        <Select
-          value={selectedServer || undefined}
-          onChange={setSelectedServer}
-          options={serverOptions}
-          style={{ width: 180 }}
-          placeholder={t('terminal.selectPlaceholder')}
-          notFoundContent={t('terminal.notFoundContent')}
-        />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <Space>
+          <Select
+            value={selectedServer || undefined}
+            onChange={setSelectedServer}
+            options={serverOptions}
+            style={{ width: 200 }}
+            placeholder={t('terminal.selectPlaceholder')}
+            notFoundContent={t('terminal.notFoundContent')}
+          />
+          <Tag color={statusTagColor}>{statusLabel}</Tag>
+        </Space>
+        <Space>
+          <Button size="small" icon={<ClearOutlined />} onClick={() => setHistory([])}>
+            Clear
+          </Button>
+          <Button size="small" icon={<ReloadOutlined />} onClick={() => setReconnectTick(n => n + 1)} disabled={!selectedServer}>
+            Reconnect
+          </Button>
+        </Space>
       </div>
 
-      <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid #E0E0E0' }}>
-        {/* Terminal header */}
+      <div
+        style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid #E0E0E0' }}
+        onClick={() => inputRef.current?.focus()}
+      >
         <div style={{ background: '#1A1A1A', padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#F44336', display: 'inline-block' }} />
           <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#FF9800', display: 'inline-block' }} />
           <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#4CAF50', display: 'inline-block' }} />
           <Text style={{ color: '#888', marginLeft: 8, fontSize: 12 }}>
-            {selectedServer ? `${selectedServer} – bash` : t('terminal.noActiveConnection')}
+            {selectedServer ? `${selectedServer} – bash (ws)` : t('terminal.noActiveConnection')}
           </Text>
         </div>
 
-        {/* Output */}
-        <div style={{
-          background: '#111',
-          padding: 20,
-          minHeight: 440,
-          maxHeight: 500,
-          fontFamily: '"Fira Code","Cascadia Code","Courier New",monospace',
-          fontSize: 13,
-          lineHeight: 1.7,
-          overflowY: 'auto',
-        }}>
+        <div
+          className="terminal-output"
+          style={{
+            background: '#111',
+            padding: 20,
+            minHeight: 440,
+            maxHeight: 500,
+            fontFamily: '"Fira Code","Cascadia Code","Courier New",monospace',
+            fontSize: 13,
+            lineHeight: 1.7,
+            overflowY: 'auto',
+          }}
+        >
           {history.map((l, i) => (
-            <div key={i} style={{ color: l.color, whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>
+            <div key={i} style={{ color: l.color, whiteSpace: 'pre-wrap', fontFamily: 'monospace', minHeight: '1.2em' }}>
               {l.text}
             </div>
           ))}
           <div ref={bottomRef} />
         </div>
 
-        {/* Input */}
         <div style={{
           background: '#1A1A1A',
           padding: '10px 20px',
@@ -179,6 +246,7 @@ const Terminal: React.FC = () => {
         }}>
           <CodeOutlined style={{ color: '#009688' }} />
           <input
+            ref={inputRef}
             style={{
               flex: 1,
               background: 'transparent',
@@ -192,7 +260,7 @@ const Terminal: React.FC = () => {
             value={inputVal}
             onChange={e => setInputVal(e.target.value)}
             onKeyDown={handleCommand}
-            disabled={!selectedServer}
+            disabled={!selectedServer || status !== 'connected'}
           />
         </div>
       </div>

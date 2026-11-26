@@ -34,7 +34,11 @@ const Logs: React.FC = () => {
       setLoading(true);
       const res = await logsApi.getAll(150); // limit 150 logs gần nhất
       const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res?.data?.data) ? res.data.data : []);
-      setLogs(list);
+      const normalized = list.map((l: any) => ({
+        ...l,
+        createdAt: l.createdAt || l.created_at || new Date().toISOString(),
+      }));
+      setLogs(normalized);
     } catch (err: any) {
       console.error(err);
       message.error(t('logs.msgErrorLoad'));
@@ -144,6 +148,7 @@ const Logs: React.FC = () => {
 
       <KTable
         viewKeyPrefix="logs"
+        rowKey="id"
         dataSource={filtered}
         columns={columns}
         loading={loading}

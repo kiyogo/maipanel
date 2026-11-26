@@ -1,0 +1,23 @@
+[Unit]
+Description=MinePanel Backend API & Minecraft Server Supervisor
+Documentation=https://github.com/minepanel/minepanel
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=minepanel
+Group=minepanel
+WorkingDirectory=/opt/minepanel/api
+EnvironmentFile=/opt/minepanel/api/.env
+ExecStart=/usr/bin/node /opt/minepanel/api/dist/main.js
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+StandardOutput=append:/var/log/minepanel/api.log
+StandardError=append:/var/log/minepanel/api-error.log
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

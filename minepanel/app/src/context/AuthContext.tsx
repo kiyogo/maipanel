@@ -1,66 +1,128 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { authApi } from '../api/endpoints';
 
-interface User { id: string; email: string; name: string; role: string; }
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+}
+
 interface AuthCtx {
-  user:    User | null;
-  token:   string | null;
+  user: User | null;
+  token: string | null;
   loading: boolean;
-  login:   (email: string, password: string) => Promise<void>;
-  logout:  () => void;
+  login: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
+  updateProfile: (data: { name?: string; email?: string; password?: string }) => Promise<User>;
+  logout: () => void;
   isLoggedIn: boolean;
 }
 
 const AuthContext = createContext<AuthCtx | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user,    setUser]    = useState<User | null>(null);
-  const [token,   setToken]   = useState<string | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Khôi phục session từ localStorage khi load trang
   useEffect(() => {
-    const savedToken = localStorage.getItem('minepanel_token');
-    const savedUser  = localStorage.getItem('minepanel_user');
+    const savedToken =
+      localStorage.getItem('minepanel_token') ||
+      sessionStorage.getItem('minepanel_token');
+    const savedUser =
+      localStorage.getItem('minepanel_user') ||
+      sessionStorage.getItem('minepanel_user');
+
     if (savedToken && savedUser) {
       setToken(savedToken);
-      setUser(JSON.parse(savedUser));
+      try {
+        setUser(JSON.parse(savedUser));
+      } catch {}
+
+      authApi
+        .getProfile()
+        .then((res) => {
+          if (res.data && res.data.email) {
+            setUser(res.data);
+            if (localStorage.getItem('minepanel_token')) {
+              localStorage.setItem('minepanel_user', JSON.stringify(res.data));
+            } else {
+              sessionStorage.setItem('minepanel_user', JSON.stringify(res.data));
+            }
+          }
+        })
+        .catch(() => {
+          localStorage.removeItem('minepanel_token');
+          localStorage.removeItem('minepanel_user');
+          sessionStorage.removeItem('minepanel_token');
+          sessionStorage.removeItem('minepanel_user');
+          setToken(null);
+          setUser(null);
+        })
+        .finally(() => {
+          setLoading(false);
+        });
+    } else {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    try {
-      const res  = await authApi.login(email, password);
+  const login = useCallback(
+    async (rawEmail: string, password: string, rememberMe = true) => {
+      const email = (rawEmail || '').trim();
+      const res = await authApi.login(email, password);
       const data = res.data;
       setToken(data.access_token);
       setUser(data.user);
-      localStorage.setItem('minepanel_token', data.access_token);
-      localStorage.setItem('minepanel_user',  JSON.stringify(data.user));
-    } catch (err) {
-      // Fallback cho chế độ Dev khi chưa khởi chạy NestJS Backend
-      if (email === 'admin@minepanel.com' && password === 'admin123') {
-        const mockUser = { id: '1', email, name: 'Administrator', role: 'Administrator' };
-        const mockToken = 'mock_dev_jwt_token_2026';
-        setToken(mockToken);
-        setUser(mockUser);
-        localStorage.setItem('minepanel_token', mockToken);
-        localStorage.setItem('minepanel_user', JSON.stringify(mockUser));
-        return;
+
+      localStorage.removeItem('minepanel_token');
+      localStorage.removeItem('minepanel_user');
+      sessionStorage.removeItem('minepanel_token');
+      sessionStorage.removeItem('minepanel_user');
+
+      const storage = rememberMe ? localStorage : sessionStorage;
+      storage.setItem('minepanel_token', data.access_token);
+      storage.setItem('minepanel_user', JSON.stringify(data.user));
+    },
+    [],
+  );
+
+  const updateProfile = useCallback(
+    async (payload: { name?: string; email?: string; password?: string }) => {
+      const res = await authApi.updateProfile(payload);
+      const updatedUser: User = res.data;
+      setUser(updatedUser);
+      if (localStorage.getItem('minepanel_token')) {
+        localStorage.setItem('minepanel_user', JSON.stringify(updatedUser));
+      } else {
+        sessionStorage.setItem('minepanel_user', JSON.stringify(updatedUser));
       }
-      throw err;
-    }
-  }, []);
+      return updatedUser;
+    },
+    [],
+  );
 
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
     localStorage.removeItem('minepanel_token');
     localStorage.removeItem('minepanel_user');
+    sessionStorage.removeItem('minepanel_token');
+    sessionStorage.removeItem('minepanel_user');
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout, isLoggedIn: !!token }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        login,
+        updateProfile,
+        logout,
+        isLoggedIn: !!token,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

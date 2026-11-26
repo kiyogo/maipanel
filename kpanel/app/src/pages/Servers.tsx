@@ -140,6 +140,7 @@ const Servers: React.FC = () => {
       title: t('servers.colName'),
       dataIndex: 'name',
       key: 'name',
+      minWidth: 160,
       render: (v: string, r: ServerData) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ color: r.status === 'online' ? '#009688' : '#bbb' }}>●</span>
@@ -147,25 +148,31 @@ const Servers: React.FC = () => {
         </div>
       ),
     },
-    { title: 'IP', dataIndex: 'ip', key: 'ip', render: (v: string) => <span>{v}</span> },
-    { title: t('servers.colRegion'), dataIndex: 'region', key: 'region', render: (v: string) => v || '—' },
-    { title: t('servers.colOs'), dataIndex: 'os', key: 'os', render: (v: string) => v || '—' },
+    { title: 'IP', dataIndex: 'ip', key: 'ip', width: 140, render: (v: string) => <span>{v}</span> },
+    { title: t('servers.colRegion'), dataIndex: 'region', key: 'region', width: 130, render: (v: string) => v || '—' },
+    { title: t('servers.colOs'), dataIndex: 'os', key: 'os', width: 130, render: (v: string) => v || '—' },
     {
       title: t('servers.colCpu'),
       dataIndex: 'cpu',
       key: 'cpu',
+      width: 90,
+      align: 'center',
       render: (v: number, r: ServerData) => r.status === 'offline' ? <span>—</span> : <span>{v}%</span>,
     },
     {
       title: t('servers.colRam'),
       dataIndex: 'ram',
       key: 'ram',
+      width: 90,
+      align: 'center',
       render: (v: number, r: ServerData) => r.status === 'offline' ? <span>—</span> : <span>{v}%</span>,
     },
     {
       title: t('servers.colStatus'),
       dataIndex: 'status',
       key: 'status',
+      width: 120,
+      align: 'center',
       render: (v: string) => {
         let tagColor = 'default';
         if (v === 'online') tagColor = 'success';
@@ -180,8 +187,10 @@ const Servers: React.FC = () => {
     {
       title: t('servers.colActions'),
       key: 'actions',
+      width: 130,
+      align: 'right',
       render: (_: any, r: ServerData) => (
-        <Space>
+        <Space style={{ justifyContent: 'flex-end', width: '100%' }}>
           <Popconfirm 
             title={t('servers.confirmRestart')} 
             onConfirm={() => handlePowerAction(r, 'restart')} okText={t('servers.btnRestart')} cancelText={t('common.cancel')}
@@ -247,7 +256,7 @@ const Servers: React.FC = () => {
     <div>
 
 
-      <Row gutter={[16, 16]} style={{ marginBottom: 8 }}>
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         {[
           { label: t('servers.statTotal'), value: safeServers.length },
           { label: t('servers.statActive'), value: safeServers.filter(s => s.status === 'online').length },
@@ -262,7 +271,7 @@ const Servers: React.FC = () => {
         ))}
       </Row>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 0 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <Input prefix={<SearchOutlined style={{ color: '#bbb' }} />} placeholder={t('servers.searchPlaceholder')} value={search} onChange={e => setSearch(e.target.value)} style={{ width: 320, borderRadius: 6 }} allowClear />
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>{t('servers.addServer')}</Button>
       </div>

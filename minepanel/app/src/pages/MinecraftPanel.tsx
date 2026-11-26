@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { KTable } from '../components/KTable';
 import {
@@ -25,7 +25,8 @@ import {
   Popconfirm,
   Dropdown,
   Alert,
-  Checkbox
+  Checkbox,
+  Upload
 } from '../custom-ui';
 import {
   ArrowLeftOutlined,
@@ -75,6 +76,8 @@ import {
 } from '@ant-design/icons';
 import { useLanguage } from '../context/LanguageContext';
 import FilesPage from './Files';
+import { minecraftApi } from '../api/endpoints';
+import { REAL_MODRINTH_PLUGINS } from './realMarketplacePlugins';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -124,6 +127,7 @@ interface PluginItem {
   author: string;
   size: string;
   status: boolean;
+  imageUrl?: string;
 }
 
 interface BackupItem {
@@ -155,8 +159,162 @@ interface MarketplaceItem {
   size: string;
   desc: string;
   icon: React.ReactNode;
+  imageUrl?: string;
   installed: boolean;
 }
+
+const DEFAULT_PLUGIN_IMAGE_URL = 'https://mc-heads.net/avatar/MHF_Chest/64';
+
+const PLUGIN_WEB_IMAGES: Record<string, string> = {
+  essentialsx: 'https://cdn.modrinth.com/data/hXiIvTyT/e621675be1d0421b43b65ab8082507532d937009_96.webp',
+  luckperms: 'https://cdn.modrinth.com/data/Vebnzrzj/90943902cc650e95b167265b8f2d7c893f82c8f4_96.webp',
+  worldedit: 'https://cdn.modrinth.com/data/1u6JkXh5/30698991048ced77e60c4e8284007d3782f2e6a3_96.webp',
+  worldguard: 'https://cdn.modrinth.com/data/DKY9btbd/e1281ffadc4e194780bd31eb89ae6ea2537ec41b_96.webp',
+  vault: 'https://cdn.modrinth.com/data/ayRaM8J7/75b4141b5e316a73a0372e895bb24e09122759f1_96.webp',
+  geyser: 'https://cdn.modrinth.com/data/wKkoqHrH/6e8e781d5669ecef9e19a73b5c2eed060d6f73e7_96.webp',
+  'geyser-spigot': 'https://cdn.modrinth.com/data/wKkoqHrH/6e8e781d5669ecef9e19a73b5c2eed060d6f73e7_96.webp',
+  protocollib: 'https://cdn.modrinth.com/data/DqcgUFzu/9ccb586f05e750dc90618c8e125b01073f399d58.jpeg',
+  spark: 'https://cdn.modrinth.com/data/l6YH9Als/61a777dd08a8447ac93e8b6372e6d27d48cd1e1a_96.webp',
+  coreprotect: 'https://cdn.modrinth.com/data/Lu3KuzdV/b2c4b7b0033ab09cc166f2848003ef3a02c70a83.png',
+  viaversion: 'https://cdn.modrinth.com/data/P1OZGk5p/ad14260a7308dc9e4c3385f3f6b5bdabfe17f295_96.webp',
+  griefprevention: 'https://cdn.modrinth.com/data/O4o4mKaq/6aeade7ea5551c41dbe71e379ea893777356650d_96.webp',
+  multiverse: 'https://cdn.modrinth.com/data/3wmN97b8/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  'multiverse-core': 'https://cdn.modrinth.com/data/3wmN97b8/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  clearlag: 'https://cdn.modrinth.com/data/hztRDemC/f7004830c9dee81baf14786950c8cfdaf0110b99_96.webp',
+  citizens: 'https://cdn.modrinth.com/data/qijoXbE5/f497fc92cd99f6e2bd7f43efb5a9eb9337c46ed2_96.webp',
+  decentholograms: 'https://cdn.modrinth.com/data/w02MKsTg/da26ff80e9bcd5646284c57dd06a57b2e4361027.png',
+  tab: 'https://cdn.modrinth.com/data/gG7VFbG0/4a7fcab5db748296adac920926efff93b1da416d_96.webp',
+  gsit: 'https://cdn.modrinth.com/data/GOHbQGyX/305f96bcdf7e2a419a8edee82657e7503a8a6e36.jpeg',
+  skinsrestorer: 'https://cdn.modrinth.com/data/TsLS8Py5/a23c71312561d40d0e182d88585b71be9b5e8d81.webp',
+  placeholderapi: 'https://cdn.modrinth.com/data/lKEzGugV/4ae5b09229ece3e8d10c113ffe09361adafc7dc6_96.webp',
+  discordsrv: 'https://cdn.modrinth.com/data/UmLGoGij/icon.png',
+  deluxemenus: 'https://cdn.modrinth.com/data/kKZkPgJ7/469ce9cd0fdf3075c20663fc750f2c06e4afbffe_96.webp',
+  aureliumskills: 'https://cdn.modrinth.com/data/uDdZAVls/aadaedbbb7f8c142a625a11081aa0d9bdfafecc2.jpeg',
+  vulcan: 'https://cdn.modrinth.com/data/XkvcN5s3/7ccca29c0e7167c468cb471c55cd23835013a702_96.webp',
+  'vulcan anticheat': 'https://cdn.modrinth.com/data/XkvcN5s3/7ccca29c0e7167c468cb471c55cd23835013a702_96.webp',
+  grimac: 'https://cdn.modrinth.com/data/p8Dsa5jy/829abe210d4c1fe64e49589c927f4c0d05a32f33_96.webp',
+  'grim anticheat': 'https://cdn.modrinth.com/data/p8Dsa5jy/829abe210d4c1fe64e49589c927f4c0d05a32f33_96.webp',
+  chunky: 'https://cdn.modrinth.com/data/fALzjamp/e1954413665e57b7bae1feef44eda530270c7d47_96.webp',
+  shopkeepers: 'https://cdn.modrinth.com/data/pznDR0gz/326c1b1c092f939e78bf338304f0f3603bdff836_96.webp',
+  fastasyncworldedit: 'https://cdn.modrinth.com/data/z4HZZnLr/1dab3e5596f37ade9a65f3587254ff61a9cf3c43.svg',
+  floodgate: 'https://cdn.modrinth.com/data/bWrNNfkb/851eeb9b5daf37baaebe7e8f25e8437735897c9c_96.webp',
+  simplevoicechat: 'https://cdn.modrinth.com/data/9eGKb6K1/icon.png',
+  multiverseportals: 'https://cdn.modrinth.com/data/8VMk6P0I/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  multiverseinventories: 'https://cdn.modrinth.com/data/qvdtDX3s/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  lwcextended: 'https://cdn.modrinth.com/data/rAVMDz0v/df1ba8943917bdac59575809324484a0e158b943.jpeg',
+  openinv: 'https://cdn.modrinth.com/data/1UlvXbzL/be9d7d0d88acea10779dda2049dd0e9041080119.png',
+  supervanish: 'https://cdn.modrinth.com/data/rabHya7R/740024c2587ce0f1a92beeb9f73339dfc870573b_96.webp',
+  advancedportals: 'https://cdn.modrinth.com/data/8VMk6P0I/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  mycommand: 'https://cdn.modrinth.com/data/h6DjcldO/50aca5721f8ddce0aac7811987968c112f5b178a_96.webp',
+  viabackwards: 'https://cdn.modrinth.com/data/NpvuJQoq/c9fd86f343657c62206d5b82fee1d2b24f0b278d_96.webp',
+  viarewind: 'https://cdn.modrinth.com/data/TbHIxhx5/f59ffe031387b06a9b1efa736dbbb4db44284574_96.webp',
+  ultimatetimber: 'https://cdn.modrinth.com/data/dLucfkDg/b07e734515744d2dc7c9857582447ac18f088462.png',
+  excellentcrates: 'https://cdn.modrinth.com/data/TdefKtjL/eb420560f78ebbec7fe7d7d4c3c8625616020d97_96.webp',
+  playerpoints: 'https://cdn.modrinth.com/data/bPX4jcVd/a3d02440046afaf2d9a6efd732d38b141a10b8d5_96.webp',
+  townyadvanced: 'https://cdn.modrinth.com/data/Vs77PB2W/f094516d1b227a8a0495c9e1d0a6f8c58aec5ccf_96.webp',
+  factionsuuid: 'https://cdn.modrinth.com/data/ZjwW8Q6n/icon.png',
+  saberfactions: 'https://cdn.modrinth.com/data/ZjwW8Q6n/icon.png',
+  griefdefender: 'https://cdn.modrinth.com/data/W0f8lqnR/d7f8b411b2d8b6626dc3f1c93b0cc5287e04c743.png',
+  redprotect: 'https://cdn.modrinth.com/data/loXscTUV/d3cba12115315c4841794e4f8821cb1f9518f3ec_96.webp',
+  worldguardextraflags: 'https://cdn.modrinth.com/data/DKY9btbd/e1281ffadc4e194780bd31eb89ae6ea2537ec41b_96.webp',
+  chunkyborder: 'https://cdn.modrinth.com/data/s86X568j/c7133164c01d0944b68082b81b39257a90d5eb81_96.webp',
+  papertweaks: 'https://cdn.modrinth.com/data/zSoBFZq0/3e6460d871ec107db382bac42ce34d5aa74ec9a6.webp',
+  stackmob: 'https://cdn.modrinth.com/data/EqaioisK/80fb854272f85580bafc4286825d8770adbd3cc1.jpeg',
+  rosestacker: 'https://cdn.modrinth.com/data/Bt25s2nb/77379061288335c5e669db4b730fc5432daec56f_96.webp',
+  levelledmobs: 'https://cdn.modrinth.com/data/eX8JZ3Zr/f794dbcc552ec1f4ec34087ff6a900568ffa2569.jpeg',
+  armorstandtools: 'https://cdn.modrinth.com/data/tLPuDSOw/36b96b022ede93d267c389d2e77e5e85a71decc3_96.webp',
+  commandpanels: 'https://cdn.modrinth.com/data/towqcvHT/e4825bf1c8836bfcfd7d80a24b2aa8d6d3528704_96.webp',
+  chestcommands: 'https://cdn.modrinth.com/data/QI2CAnAl/4ce78428342f309c4264536deb4eb41d32d4d6f3_96.webp',
+  fancyholograms: 'https://cdn.modrinth.com/data/5QNgOj66/cc884d7e7e8e5f2febaff17898b3a6af9397060e_96.webp',
+  fancynpcs: 'https://cdn.modrinth.com/data/EeyAn23L/36f54e5fe22b6d6c23a72ebd589f78531e3ced51_96.webp',
+  holographicdisplays: 'https://cdn.modrinth.com/data/w02MKsTg/da26ff80e9bcd5646284c57dd06a57b2e4361027.png',
+  titlemanager: 'https://cdn.modrinth.com/data/pWXJaKrX/b84b1b6024006e54b2496c12689eaa7ad6d630c2_96.webp',
+  combatlogx: 'https://cdn.modrinth.com/data/NLTQxXZx/22a4812810b3066c22eb8359c0741f987bf066a2_96.webp',
+  pvpmanager: 'https://cdn.modrinth.com/data/1Ffl2uIq/64a67aa9d6de1a6d9eeb507b1c6868880070810a_96.webp',
+  anticombatlog: 'https://cdn.modrinth.com/data/rflThpVC/4dc3aa5e3f728c7e0159cf3601362af8beb3dad4_96.webp',
+  quickshop: 'https://cdn.modrinth.com/data/ijC5dDkD/1cc5f6d1bc74e07972a75ded8ad7ae7e7136d444.jpeg',
+  auctionhouse: 'https://cdn.modrinth.com/data/wEEm8lAQ/ad1848280ce51ad9754e11fb21083b8298104294_96.webp',
+  tradesystem: 'https://cdn.modrinth.com/data/QwSv27Dm/632917d7f69e1523995c7579a53140d8be91e82c.png',
+  playerwarps: 'https://cdn.modrinth.com/data/78UIus5e/edaf955c4e11c6428ff2cab8841cf868513c7afa_96.webp',
+  betterrtp: 'https://cdn.modrinth.com/data/8fW0q2Yg/872297c1ea162fd1768db30b97c12e6c6c83750f_96.webp',
+  inventoryrollback: 'https://cdn.modrinth.com/data/XWKWAzd8/cc87a53f42d579ddfec87581e01f1c8231681d93_96.webp',
+  drivebackupv2: 'https://cdn.modrinth.com/data/BQbKkmMm/7fda94b2835c4297bc7b58a0f5f6464b65cd34c5_96.webp',
+  autosaveworld: 'https://cdn.modrinth.com/data/fyMhE6uu/9ca906f7ea0ff8c9cfaa7619239f7b3b4f719873_96.webp',
+  fastlogin: 'https://cdn.modrinth.com/data/dmpkLjdL/a4ac079a3597104e80618d2d3f4d571079ca1c0e_96.webp',
+  authme: 'https://cdn.modrinth.com/data/9js4IEHC/bf0d2fab801281ec57a1a0d80b0e5f4e6cb92af1_96.webp',
+  bungeeguard: 'https://cdn.modrinth.com/data/vDyrHl8l/3fb71e6ada5f72f0f04e565a4b5d08c45814c9bf.png',
+  velocity: 'https://cdn.modrinth.com/data/qpA3SxtS/a3d4afe10b9f7aa4bcc4f5bacafc826deeb89a4a_96.webp',
+  premiumvanish: 'https://cdn.modrinth.com/data/UL4bJFDY/9bba723ce1e83e7b388a3edc76d1d990d12e1531_96.webp',
+  litebans: 'https://cdn.modrinth.com/data/zGYJG6Zh/e3730cc2ff44ab6ce952e9b192114fcbce25dbda_96.webp',
+  advancedban: 'https://cdn.modrinth.com/data/R3E5uuSm/7ef9f6889dc1bd841e9176929960a1cef3980147_96.webp',
+  banmanager: 'https://cdn.modrinth.com/data/7mgpQoBb/f7c85dcc9be6e60730dcb95370e968086e6ac09e.png',
+  staffplus: 'https://cdn.modrinth.com/data/QQXQVULO/05bf5b95ecb54cec29b55bc675b1ba3501186725_96.webp',
+  quests: 'https://cdn.modrinth.com/data/T8iZG3U1/9dfb546c02fc6fc5f1bd3726e426b0e00e4a6022_96.webp',
+  beautyquests: 'https://cdn.modrinth.com/data/ZbvwkXKZ/fbc72a5e7efa73685402d99eca3dbe84c2caedcc_96.webp',
+  jobsreborn: 'https://cdn.modrinth.com/data/p2ysJBWA/94908ab23549594f53f19a672e7e0b74d0be8c3c.jpeg',
+  mcmmo: 'https://cdn.modrinth.com/data/rFRhhqdO/02e9033812be3612f5ba53c923fd062ede3ab657.jpeg',
+  mmoitems: 'https://cdn.modrinth.com/data/D84QxYzS/53dcc9fcd3f5023634d580dc94e7e0d00ebef68f_96.webp',
+  mythicmobs: 'https://cdn.modrinth.com/data/NLuc7Jjh/80ddd8e4535a8305eac4edfd5ced1e8e5344e11d_96.webp',
+  mythicdungeons: 'https://cdn.modrinth.com/data/VwL5bbjd/047e2378d323215b2d562f1a6054d56ca903613a_96.webp',
+  modelengine: 'https://cdn.modrinth.com/data/T9lWNa2Y/5f885d514ae3b852a54e421b3389730165a96b49_96.webp',
+  denizen: 'https://cdn.modrinth.com/data/WoafeuVN/4cf18941568157fb54517204fc41fd8109922cbf_96.webp',
+  bluemap: 'https://cdn.modrinth.com/data/swbUV1cr/b9a17ab8c850046101a47e62037225c9b007a2ca_96.webp',
+  dynmap: 'https://cdn.modrinth.com/data/fRQREgAc/2eaa1e6a6fa03e485a319a628d6b29ba382855b4_96.webp',
+  pl3xmap: 'https://cdn.modrinth.com/data/34T8oVNY/97d50559261b4ef4663cf0433346cb93462fabbb.jpeg',
+  plan: 'https://cdn.modrinth.com/data/zau765PF/8ca146b9fafef3665622f09ec68b1fe06af99537_96.webp',
+  bentobox: 'https://cdn.modrinth.com/data/aBVLHiAW/2ad201b237497093c4957095fa9f97bf61708ed1_96.webp',
+  superiorskyblock: 'https://cdn.modrinth.com/data/T8QceHdz/13c6ad0713899e259369eadda86d404b7ce7b8fe.jpeg',
+  terra: 'https://cdn.modrinth.com/data/FIlZB9L0/170c25b35f7811337602ab5abce1050978db64dc_96.webp',
+  iris: 'https://cdn.modrinth.com/data/YL57xq9U/18d0e7f076d3d6ed5bedd472b853909aac5da202_96.webp',
+  sentinel: 'https://cdn.modrinth.com/data/64Ewzmhz/84f9f038085cfe841040ceb259479d6347b5caf0_96.webp',
+  chestshop: 'https://cdn.modrinth.com/data/QI2CAnAl/4ce78428342f309c4264536deb4eb41d32d4d6f3_96.webp',
+  signshop: 'https://cdn.modrinth.com/data/P3Yc7OL7/9242f7c0a09b917713b037c285da1923dfa47291_96.webp',
+  economyshopgui: 'https://cdn.modrinth.com/data/XEaQbTDg/5de2dfe21c9a4ad2d1508c098c8b5097293ca2dc_96.webp',
+  crazycrates: 'https://cdn.modrinth.com/data/r3BBZyf3/b9b97239874e52abc8b64b9036e426e8b95a4373_96.webp',
+  nuvotifier: 'https://cdn.modrinth.com/data/YbRigZrU/0c8f25143bbb577b46662c82d6fa19e21d3df127.png',
+  ajleaderboards: 'https://cdn.modrinth.com/data/C9BKEl8Y/2c6bcfdd96632ed50cb9de0c3e2b00ae5c143bb1.png',
+  interactivechat: 'https://cdn.modrinth.com/data/VOenPQ01/6f1fba8bd3556efdd567755d8ffbe6cae53b1fe7.png',
+  chatcontrol: 'https://cdn.modrinth.com/data/XGimhYe2/094ef94681bcff4a32d6a17db80f62ef60d34303_96.webp',
+  lpc: 'https://cdn.modrinth.com/data/4o7Lp9aB/342a833639d5bc9944521458ef94bc1d70339d88.jpeg',
+  freedomchat: 'https://cdn.modrinth.com/data/MubyTbnA/5a983c676e3a58f4f579315e7ac5050c52c01f13_96.webp',
+  antipopup: 'https://cdn.modrinth.com/data/HFTnFHKn/28cb2ac7204e214d9fe13ce890cfc0e643b072c0_96.webp',
+  themis: 'https://cdn.modrinth.com/data/p8Dsa5jy/829abe210d4c1fe64e49589c927f4c0d05a32f33_96.webp',
+  matrix: 'https://cdn.modrinth.com/data/dPf5THEO/c37a20aa77566aa57ec909b961a31f488ad9b79d_96.webp',
+  crazyenchantments: 'https://cdn.modrinth.com/data/krxPuhWb/af2ac4ec0d3f3183bde58911a75b54b04499eeb0_96.webp',
+  advancedenchantments: 'https://cdn.modrinth.com/data/a4GdeBsV/2151e15c3d8c4b11084f6e4f556e01043c543e49_96.webp',
+  ecoenchants: 'https://cdn.modrinth.com/data/flxphw97/3216eded3c97bbb71a92d0f21782ca14bed60769_96.webp',
+  executableitems: 'https://cdn.modrinth.com/data/g8Zwnnmn/6dc7b0d3d2042e7b3e6ba897c22ec026fef26780_96.webp',
+  itemsadder: 'https://cdn.modrinth.com/data/z7nRcGQf/d98ed5a467e14f7c2f2ed1c022d00fea421adbdc_96.webp',
+  oraxen: 'https://cdn.modrinth.com/data/pVpXd1r3/a85e126945bd3a5e899096831534c61bb584b60f_96.webp',
+  nexo: 'https://cdn.modrinth.com/data/qUy8udds/6660a466deb3e07d26eba12688dcb90ebdf135b8.webp',
+  breweryx: 'https://cdn.modrinth.com/data/gvXaGv1n/f1f2ac84e47d19a0b146295f6c2269ca02d48735_96.webp',
+  prism: 'https://cdn.modrinth.com/data/1OE8wbN0/2fecc17cdc6036b648f0defc7c9a85a6733be435_96.webp',
+  logblock: 'https://cdn.modrinth.com/data/5EtGIMjO/0143f8fc135c6c6a694d7e2f9e0588e5e187af3a_96.webp',
+  voidgen: 'https://cdn.modrinth.com/data/DCTiMOWF/b33bc2cd7c7f5745bacd956838c50b25078f7d11_96.webp',
+  lands: 'https://cdn.modrinth.com/data/MdznSbKA/5b106d3f8e7f42ab1613e1b6f08da918d2c6eb90_96.webp',
+  villagermarket: 'https://cdn.modrinth.com/data/XDNCPFDR/32b5567b809145e863cf8c302549e707d7486873_96.webp',
+};
+
+const REAL_PLUGIN_IMAGE_MAP: Record<string, string> = {};
+for (const item of REAL_MODRINTH_PLUGINS) {
+  if (item.imageUrl) {
+    REAL_PLUGIN_IMAGE_MAP[item.id.toLowerCase()] = item.imageUrl;
+    REAL_PLUGIN_IMAGE_MAP[item.name.toLowerCase()] = item.imageUrl;
+    REAL_PLUGIN_IMAGE_MAP[item.name.toLowerCase().replace(/[^a-z0-9]/g, '')] = item.imageUrl;
+  }
+}
+
+const resolvePluginImageUrl = (idOrName: string): string => {
+  const cleanKey = (idOrName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const rawLower = (idOrName || '').toLowerCase().trim();
+  return (
+    PLUGIN_WEB_IMAGES[rawLower] ||
+    PLUGIN_WEB_IMAGES[cleanKey] ||
+    REAL_PLUGIN_IMAGE_MAP[rawLower] ||
+    REAL_PLUGIN_IMAGE_MAP[cleanKey] ||
+    DEFAULT_PLUGIN_IMAGE_URL
+  );
+};
 
 const basePlugins: MarketplaceItem[] = [
   {
@@ -171,7 +329,7 @@ const basePlugins: MarketplaceItem[] = [
     size: '3.2 MB',
     desc: 'Bộ công cụ quản lý máy chủ thiết yếu số 1 với hơn 130+ lệnh hữu ích (spawn, home, tp, economy, warp).',
     icon: <SafetyCertificateOutlined style={{ fontSize: 22, color: '#1890ff' }} />,
-    installed: true
+    installed: false
   },
   {
     id: 'luckperms',
@@ -185,7 +343,7 @@ const basePlugins: MarketplaceItem[] = [
     size: '6.4 MB',
     desc: 'Hệ thống quản lý phân quyền (Permissions) thế hệ mới siêu nhanh kèm giao diện Web Editor chuyên nghiệp.',
     icon: <CrownOutlined style={{ fontSize: 22, color: '#722ed1' }} />,
-    installed: true
+    installed: false
   },
   {
     id: 'worldedit',
@@ -199,7 +357,7 @@ const basePlugins: MarketplaceItem[] = [
     size: '5.8 MB',
     desc: 'Công cụ chỉnh sửa bản đồ & kiến trúc bằng lệnh khối lượng lớn nhanh nhất Minecraft.',
     icon: <BuildOutlined style={{ fontSize: 22, color: '#fa8c16' }} />,
-    installed: true
+    installed: false
   },
   {
     id: 'worldguard',
@@ -227,7 +385,7 @@ const basePlugins: MarketplaceItem[] = [
     size: '420 KB',
     desc: 'API cầu nối kết nối hệ thống Tiền tệ (Economy), Phân quyền và Chat cho hàng ngàn plugin khác.',
     icon: <CheckCircleOutlined style={{ fontSize: 22, color: '#52c41a' }} />,
-    installed: true
+    installed: false
   },
   {
     id: 'geyser',
@@ -241,7 +399,7 @@ const basePlugins: MarketplaceItem[] = [
     size: '14.5 MB',
     desc: 'Cho phép người chơi Bedrock Edition (Điện thoại, Console, PE) vào chơi chung với máy chủ Java Edition.',
     icon: <MobileOutlined style={{ fontSize: 22, color: '#009688' }} />,
-    installed: true
+    installed: false
   },
   {
     id: 'protocollib',
@@ -283,7 +441,7 @@ const basePlugins: MarketplaceItem[] = [
     size: '2.9 MB',
     desc: 'Hệ thống tra cứu lịch sử đập block, mở rương, đặt lava và rollback cứu máy chủ khỏi phá hoại.',
     icon: <UndoOutlined style={{ fontSize: 22, color: '#eb2f96' }} />,
-    installed: true
+    installed: false
   },
   {
     id: 'viaversion',
@@ -297,7 +455,7 @@ const basePlugins: MarketplaceItem[] = [
     size: '4.1 MB',
     desc: 'Cho phép người chơi dùng các phiên bản Client cũ hoặc mới hơn vào chơi trên máy chủ của bạn.',
     icon: <ReloadOutlined style={{ fontSize: 22, color: '#1890ff' }} />,
-    installed: true
+    installed: false
   },
   {
     id: 'griefprevention',
@@ -525,67 +683,37 @@ const basePlugins: MarketplaceItem[] = [
   }
 ];
 
-const extraPluginsList: MarketplaceItem[] = Array.from({ length: 90 }).map((_, index) => {
-  const id = `plugin-gen-${index + 1}`;
-  const names = [
-    'FastAsyncWorldEdit', 'Floodgate', 'SimpleVoiceChat', 'Multiverse-Portals', 'Multiverse-Inventories',
-    'LuckPerms-Wrapper', 'CoreProtect-Lookup', 'LWC-Extended', 'OpenInv', 'SuperVanish',
-    'AdvancedPortals', 'MyCommand', 'PlaceholderAPI-Expansion', 'ProtocolLib-Helper', 'ViaBackwards',
-    'ViaRewind', 'UltimateTimber', 'ExcellentCrates', 'PlayerPoints', 'TownyAdvanced',
-    'FactionsUUID', 'SaberFactions', 'GriefDefender', 'RedProtect', 'WorldGuardExtraFlags',
-    'FastChunkPregenerator', 'PaperTweak', 'LagGoggles', 'StackMob', 'MobManager',
-    'ArmorStandTools', 'CommandPanels', 'ChestCommands', 'AnimatedNames', 'HolographicDisplays',
-    'TitleManager', 'Scoreboard-Revision', 'CombatLogX', 'PvPManager', 'AntiCombatLog',
-    'QuickShop', 'AuctionHouse', 'TradeSystem', 'PlayerWarps', 'SetSpawn',
-    'WarpPortals', 'BetterRTP', 'RandomTeleport', 'SkinsRestorer-API', 'CustomSkins',
-    'InventoryRollback', 'AdvancedBackups', 'DriveBackupV2', 'BackupToFTP', 'AutoSaveWorld',
-    'FastLogin', 'AuthMe', 'SkinsRestorer-Bungee', 'LuckPerms-Bungee', 'TAB-Bungee',
-    'BungeeGuard', 'Waterfall-Helper', 'Velocity-Helper', 'Protocolize', 'PremiumVanish',
-    'LiteBans', 'AdvancedBan', 'MaxBans', 'MuteManager', 'ReportSystem',
-    'StaffPlus', 'OpenAdmin', 'ServerTutorial', 'Hologram-Store', 'NPC-Shop',
-    'Quests', 'ProQuests', 'BeautyQuests', 'JobsReborn', 'McMMO',
-    'RPG-Inventory', 'MythicMobs', 'ModelEngine', 'Denizen'
-  ];
-  const authors = ['EngineHub', 'GeyserMC', 'henryko', 'Multiverse', 'Luck', 'Intelli', 'Slekit', 'dmulloy2', 'NEZNAMY', 'ExtendedClip', 'bob7l', 'ViaVersion'];
-  const platforms: ('SpigotMC' | 'Modrinth' | 'CurseForge')[] = ['SpigotMC', 'Modrinth', 'CurseForge'];
-  const categories: ('admin' | 'world' | 'performance' | 'gameplay' | 'cosmetics')[] = ['admin', 'world', 'performance', 'gameplay', 'cosmetics'];
-  
-  const name = names[index % names.length] + ` (Addon ${Math.floor(index / names.length) + 1})`;
-  const author = authors[index % authors.length];
-  const downloads = (Math.random() * 5 + 0.1).toFixed(1) + 'M';
-  const rating = +(4.5 + Math.random() * 0.5).toFixed(1);
-  const platform = platforms[index % platforms.length];
-  const category = categories[index % categories.length];
-  const version = `1.${Math.floor(Math.random() * 5)}.${Math.floor(Math.random() * 10)}`;
-  const size = (Math.random() * 10 + 0.1).toFixed(1) + ' MB';
-  const desc = `Tiện ích mở rộng/Addon ${name} hỗ trợ quản trị, cấu hình nâng cao và tối ưu hiệu suất cho máy chủ Minecraft của bạn.`;
-  
-  let icon = <BuildOutlined style={{ fontSize: 22, color: '#1890ff' }} />;
-  if (category === 'admin') icon = <SafetyCertificateOutlined style={{ fontSize: 22, color: '#f5222d' }} />;
-  else if (category === 'performance') icon = <ThunderboltOutlined style={{ fontSize: 22, color: '#52c41a' }} />;
-  else if (category === 'cosmetics') icon = <DesktopOutlined style={{ fontSize: 22, color: '#eb2f96' }} />;
-  else if (category === 'gameplay') icon = <CoffeeOutlined style={{ fontSize: 22, color: '#fa8c16' }} />;
+const getCategoryIcon = (category: MarketplaceItem['category']): React.ReactNode => {
+  if (category === 'admin') return <SafetyCertificateOutlined style={{ fontSize: 22, color: '#f5222d' }} />;
+  if (category === 'performance') return <ThunderboltOutlined style={{ fontSize: 22, color: '#52c41a' }} />;
+  if (category === 'cosmetics') return <DesktopOutlined style={{ fontSize: 22, color: '#eb2f96' }} />;
+  if (category === 'gameplay') return <CoffeeOutlined style={{ fontSize: 22, color: '#fa8c16' }} />;
+  return <BuildOutlined style={{ fontSize: 22, color: '#1890ff' }} />;
+};
 
-  return {
-    id,
-    name,
-    author,
-    downloads,
-    rating,
-    platform,
-    category,
-    version,
-    size,
-    desc,
-    icon,
-    installed: false
-  };
-});
+const extraPluginsList: MarketplaceItem[] = REAL_MODRINTH_PLUGINS.map(item => ({
+  id: item.id,
+  name: item.name,
+  author: item.author,
+  downloads: item.downloads,
+  rating: item.rating,
+  platform: item.platform,
+  category: item.category,
+  version: item.version,
+  size: item.size,
+  desc: item.desc,
+  icon: getCategoryIcon(item.category),
+  imageUrl: item.imageUrl || resolvePluginImageUrl(item.id || item.name),
+  installed: false
+}));
 
 const marketplacePluginsList: MarketplaceItem[] = [
-  ...basePlugins,
+  ...basePlugins.map(item => ({
+    ...item,
+    imageUrl: item.imageUrl || resolvePluginImageUrl(item.id || item.name)
+  })),
   ...extraPluginsList
-];;
+];
 
 interface SoftwareCore {
   id: string;
@@ -945,121 +1073,38 @@ const MinecraftPanel: React.FC = () => {
   };
 
   // Server state
-  const [serverState, setServerState] = useState<'running' | 'stopped' | 'starting' | 'restarting'>('running');
+  const [serverState, setServerState] = useState<'running' | 'stopped' | 'starting' | 'restarting'>('stopped');
   const [copied, setCopied] = useState(false);
 
-  // Metrics state
+  // Metrics & Overview state
   const [tps, setTps] = useState(20.0);
-  const [cpu, setCpu] = useState(14.5);
-  const [ram, setRam] = useState(3.4);
-  const [maxRam] = useState(8.0);
-  const [onlineCount, setOnlineCount] = useState(18);
-  const [maxPlayers, setMaxPlayers] = useState(100);
+  const [cpu, setCpu] = useState(0);
+  const [ram, setRam] = useState(0);
+  const [maxRam, setMaxRam] = useState(2.0);
+  const [onlineCount, setOnlineCount] = useState(0);
+  const [maxPlayers, setMaxPlayers] = useState(20);
+  const [serverAddress, setServerAddress] = useState('localhost:25565');
+  const [javaVersion, setJavaVersion] = useState('Java 21 (OpenJDK)');
+  const [uptimeStr, setUptimeStr] = useState('Offline');
+  const [jvmArgs, setJvmArgs] = useState('java -Xmx2048M -Xms512M -XX:+UseG1GC -jar paper-1.20.4.jar nogui');
 
   // Console state
-  const [logs, setLogs] = useState<string[]>([
-    '[02:00:01 INFO]: [Server thread/INFO]: Starting Minecraft server version 1.20.4',
-    '[02:00:02 INFO]: [Server thread/INFO]: Loading properties',
-    '[02:00:03 INFO]: [Server thread/INFO]: Default game type: SURVIVAL',
-    '[02:00:04 INFO]: [Server thread/INFO]: Generating keypair',
-    '[02:00:05 INFO]: [Server thread/INFO]: Starting Minecraft server on *:25565',
-    '[02:00:06 INFO]: [Server thread/INFO]: Using epoll channel type',
-    '[02:00:08 INFO]: [Server thread/INFO]: Preparing level "world"',
-    '[02:00:12 INFO]: [Server thread/INFO]: Preparing start region for dimension minecraft:overworld',
-    '[02:00:15 INFO]: [Server thread/INFO]: Time elapsed: 3210 ms',
-    '[02:00:16 INFO]: [Server thread/INFO]: Done (15.421s)! For help, type "help"',
-    '[02:01:10 INFO]: [Server thread/INFO]: EssentialsX v2.20.1 enabled.',
-    '[02:01:11 INFO]: [Server thread/INFO]: WorldEdit v7.2.15 enabled.',
-    '[02:01:12 INFO]: [Server thread/INFO]: Geyser-Spigot v2.2.0 enabled.',
-    '[02:05:22 INFO]: [Server thread/INFO]: PlayerOne logged in with entity id 142 at ([world]124.5, 64.0, -32.1)',
-    '[02:10:45 INFO]: [Server thread/INFO]: GamerDude joined the game.',
-    '[02:15:30 INFO]: [Server thread/INFO]: GamerDude issued server command: /tpa PlayerOne',
-    '[02:15:33 INFO]: [Server thread/INFO]: PlayerOne issued server command: /tpaccept',
-    '[02:22:11 INFO]: [Server thread/INFO]: CraftMaster joined the game.',
-  ]);
+  const [logs, setLogs] = useState<string[]>([]);
   const [commandInput, setCommandInput] = useState('');
   const logContainerRef = useRef<HTMLDivElement>(null);
 
-  // Players list state
-  const [players, setPlayers] = useState<Player[]>([
-    { key: '1', name: 'PlayerOne', uuid: 'e3b8a102-12ab-4c3d-9f12-00129381023a', ping: 24, playtime: '3h 45m', dimension: 'Overworld', isOp: true },
-    { key: '2', name: 'GamerDude', uuid: 'a12bc901-88ef-412a-8812-77123981011b', ping: 42, playtime: '1h 20m', dimension: 'Overworld', isOp: false },
-    { key: '3', name: 'CraftMaster', uuid: 'b992f012-99ca-4e2b-1102-66381920192c', ping: 18, playtime: '45m', dimension: 'Nether', isOp: false },
-    { key: '4', name: 'RedstonePro', uuid: 'c8812903-77ab-491c-2231-55192039102d', ping: 55, playtime: '5h 10m', dimension: 'The End', isOp: true },
-    { key: '5', name: 'AlexBuilder', uuid: 'd7710294-66bc-482d-3342-44182039103e', ping: 31, playtime: '2h 05m', dimension: 'Overworld', isOp: false },
-  ]);
+  // Players list & details state
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [playerDetails, setPlayerDetails] = useState<Record<string, PlayerDetail>>({});
 
-  // Player detailed metadata state (initial mock details for players)
-  const [playerDetails, setPlayerDetails] = useState<Record<string, PlayerDetail>>({
-    'e3b8a102-12ab-4c3d-9f12-00129381023a': {
-      key: '1', name: 'PlayerOne', uuid: 'e3b8a102-12ab-4c3d-9f12-00129381023a', ping: 24, playtime: '3h 45m', dimension: 'Overworld', isOp: true,
-      health: 18, food: 20, xpLevel: 42, xpProgress: 0.35, gamemode: 'survival', posX: 124.5, posY: 64.0, posZ: -32.1, flyMode: false, godMode: false,
-      inventory: [
-        { slot: 0, id: 'minecraft:netherite_sword', count: 1, name: '§c§lĐồ Long Đao', lore: ['§7Độ sắc: Sharpness VI', '§7Sát thương: +12', '§eSở hữu: PlayerOne'] },
-        { slot: 1, id: 'minecraft:cooked_beef', count: 64 },
-        { slot: 2, id: 'minecraft:ender_pearl', count: 16 },
-        { slot: 8, id: 'minecraft:water_bucket', count: 1 },
-        { slot: 38, id: 'minecraft:elytra', count: 1, name: '§dCánh Phượng Hoàng', lore: ['§7Mức bền: Unbreaking III'] },
-      ],
-      enderChest: [
-        { slot: 0, id: 'minecraft:diamond', count: 64 },
-        { slot: 1, id: 'minecraft:netherite_ingot', count: 8 },
-        { slot: 26, id: 'minecraft:totem_of_undying', count: 2 },
-      ],
-      customMeta: [
-        { key: 'rank', value: 'VIP' },
-        { key: 'prefix', value: '§6[Hiệp Sĩ]§f' },
-        { key: 'coins', value: '5000' },
-      ]
-    },
-    'a12bc901-88ef-412a-8812-77123981011b': {
-      key: '2', name: 'GamerDude', uuid: 'a12bc901-88ef-412a-8812-77123981011b', ping: 42, playtime: '1h 20m', dimension: 'Overworld', isOp: false,
-      health: 20, food: 15, xpLevel: 15, xpProgress: 0.8, gamemode: 'survival', posX: -521.2, posY: 72.0, posZ: 1102.4, flyMode: false, godMode: false,
-      inventory: [
-        { slot: 0, id: 'minecraft:diamond_sword', count: 1 },
-        { slot: 1, id: 'minecraft:bread', count: 32 },
-        { slot: 2, id: 'minecraft:golden_apple', count: 5 },
-      ],
-      enderChest: [],
-      customMeta: [
-        { key: 'coins', value: '120' }
-      ]
-    },
-    'b992f012-99ca-4e2b-1102-66381920192c': {
-      key: '3', name: 'CraftMaster', uuid: 'b992f012-99ca-4e2b-1102-66381920192c', ping: 18, playtime: '45m', dimension: 'Nether', isOp: false,
-      health: 12, food: 18, xpLevel: 5, xpProgress: 0.2, gamemode: 'creative', posX: 12.0, posY: 85.0, posZ: 44.2, flyMode: true, godMode: true,
-      inventory: [
-        { slot: 0, id: 'minecraft:diamond_pickaxe', count: 1 },
-        { slot: 1, id: 'minecraft:shulker_box', count: 1 },
-        { slot: 2, id: 'minecraft:obsidian', count: 64 },
-      ],
-      enderChest: [],
-      customMeta: [
-        { key: 'build_count', value: '412' }
-      ]
-    },
-    'c8812903-77ab-491c-2231-55192039102d': {
-      key: '4', name: 'RedstonePro', uuid: 'c8812903-77ab-491c-2231-55192039102d', ping: 55, playtime: '5h 10m', dimension: 'The End', isOp: true,
-      health: 15, food: 12, xpLevel: 88, xpProgress: 0.95, gamemode: 'survival', posX: 0.0, posY: 49.0, posZ: 12.0, flyMode: false, godMode: false,
-      inventory: [
-        { slot: 0, id: 'minecraft:totem_of_undying', count: 1 },
-        { slot: 1, id: 'minecraft:bread', count: 16 },
-      ],
-      enderChest: [],
-      customMeta: [
-        { key: 'redstone_level', value: 'Master' }
-      ]
-    },
-    'd7710294-66bc-482d-3342-44182039103e': {
-      key: '5', name: 'AlexBuilder', uuid: 'd7710294-66bc-482d-3342-44182039103e', ping: 31, playtime: '2h 05m', dimension: 'Overworld', isOp: false,
-      health: 20, food: 20, xpLevel: 24, xpProgress: 0.5, gamemode: 'survival', posX: -12.4, posY: 63.0, posZ: 154.2, flyMode: false, godMode: false,
-      inventory: [
-        { slot: 0, id: 'minecraft:cooked_beef', count: 64 },
-      ],
-      enderChest: [],
-      customMeta: []
-    }
-  });
+  // Whitelist & Ban Modals state
+  const [whitelistModalOpen, setWhitelistModalOpen] = useState(false);
+  const [whitelistItems, setWhitelistItems] = useState<{ uuid: string; name: string }[]>([]);
+  const [newWhitelistName, setNewWhitelistName] = useState('');
+  const [banModalOpen, setBanModalOpen] = useState(false);
+  const [banItems, setBanItems] = useState<{ uuid: string; name: string; reason: string; created: string }[]>([]);
+  const [newBanName, setNewBanName] = useState('');
+  const [newBanReason, setNewBanReason] = useState('');
 
   const [detailVisible, setDetailVisible] = useState(false);
   const [editingPlayerKey, setEditingPlayerKey] = useState<string | null>(null);
@@ -1080,85 +1125,31 @@ const MinecraftPanel: React.FC = () => {
   const [playerSearch, setPlayerSearch] = useState('');
   const [selectedPlayerRowKeys, setSelectedPlayerRowKeys] = useState<React.Key[]>([]);
   const [playerBatchAction, setPlayerBatchAction] = useState<string>('');
-  const filteredPlayers = players.filter(p =>
-    p.name.toLowerCase().includes(playerSearch.toLowerCase()) ||
-    p.uuid.toLowerCase().includes(playerSearch.toLowerCase())
+  const filteredPlayers = useMemo(
+    () =>
+      players.filter(p =>
+        p.name.toLowerCase().includes(playerSearch.toLowerCase()) ||
+        p.uuid.toLowerCase().includes(playerSearch.toLowerCase())
+      ),
+    [players, playerSearch]
   );
 
   const [backupSearch, setBackupSearch] = useState('');
   const [selectedBackupRowKeys, setSelectedBackupRowKeys] = useState<React.Key[]>([]);
   const [backupBatchAction, setBackupBatchAction] = useState<string>('');
+  const [backups, setBackups] = useState<BackupItem[]>([]);
 
-  // Backups list state — must be declared BEFORE filteredBackups
-  const [backups, setBackups] = useState<BackupItem[]>([
-    { key: '1', filename: 'backup-daily-2026-08-01.zip', date: '2026-08-01 02:00:00', size: '1.42 GB', type: 'Tự động' },
-    { key: '2', filename: 'backup-pre-update-v1.20.4.zip', date: '2026-07-30 18:30:00', size: '1.38 GB', type: 'Thủ công' },
-    { key: '3', filename: 'backup-weekly-2026-07-25.zip', date: '2026-07-25 00:00:00', size: '1.35 GB', type: 'Tự động' },
-  ]);
-
-  const filteredBackups = backups.filter(b =>
-    b.filename.toLowerCase().includes(backupSearch.toLowerCase()) ||
-    b.type.toLowerCase().includes(backupSearch.toLowerCase())
+  const filteredBackups = useMemo(
+    () =>
+      backups.filter(b =>
+        b.filename.toLowerCase().includes(backupSearch.toLowerCase()) ||
+        b.type.toLowerCase().includes(backupSearch.toLowerCase())
+      ),
+    [backups, backupSearch]
   );
 
-  const handleExecutePlayerBatch = () => {
-    if (!playerBatchAction) {
-      message.warning('Vui lòng chọn thao tác hàng loạt!');
-      return;
-    }
-    if (selectedPlayerRowKeys.length === 0) {
-      message.warning('Vui lòng chọn người chơi trước!');
-      return;
-    }
-    message.success(`Đã thực hiện thao tác hàng loạt: ${playerBatchAction.toUpperCase()} cho ${selectedPlayerRowKeys.length} người chơi`);
-  };
-
-  const handleExecuteBackupBatch = () => {
-    if (!backupBatchAction) {
-      message.warning('Vui lòng chọn thao tác hàng loạt!');
-      return;
-    }
-    if (selectedBackupRowKeys.length === 0) {
-      message.warning('Vui lòng chọn backup trước!');
-      return;
-    }
-    if (backupBatchAction === 'delete') {
-      setBackups(prev => prev.filter(b => !selectedBackupRowKeys.includes(b.key)));
-      message.success(`Đã xóa ${selectedBackupRowKeys.length} backup.`);
-      setSelectedBackupRowKeys([]);
-    } else {
-      message.success(`Đã thực hiện thao tác: ${backupBatchAction.toUpperCase()} cho ${selectedBackupRowKeys.length} backup.`);
-    }
-  };
-
   // Plugins list state
-  const [plugins, setPlugins] = useState<PluginItem[]>([
-    { key: '1', name: 'EssentialsX', version: '2.20.1', author: 'TeamCity', size: '3.2 MB', status: true },
-    { key: '2', name: 'WorldEdit', version: '7.2.15', author: 'EngineHub', size: '5.8 MB', status: true },
-    { key: '3', name: 'Vault', version: '1.7.3', author: 'Slekit', size: '420 KB', status: true },
-    { key: '4', name: 'Geyser-Spigot', version: '2.2.0', author: 'GeyserMC', size: '14.5 MB', status: true },
-    { key: '5', name: 'ViaVersion', version: '4.9.0', author: 'ViaVersion', size: '4.1 MB', status: true },
-    { key: '6', name: 'CoreProtect', version: '22.2', author: 'Intelli', size: '2.9 MB', status: true },
-    { key: '7', name: 'LuckPerms', version: '5.4.102', author: 'Luck', size: '6.4 MB', status: true },
-  ]);
-
-  // Files list state
-  const [serverFiles, setServerFiles] = useState<ServerFileItem[]>([
-    { key: '1', name: 'plugins', type: 'folder', size: '32.4 MB', modified: '2026-08-01 02:15', permissions: '0755' },
-    { key: '2', name: 'world', type: 'folder', size: '850.2 MB', modified: '2026-08-01 03:45', permissions: '0755' },
-    { key: '3', name: 'world_nether', type: 'folder', size: '210.5 MB', modified: '2026-08-01 03:40', permissions: '0755' },
-    { key: '4', name: 'world_the_end', type: 'folder', size: '140.1 MB', modified: '2026-08-01 03:30', permissions: '0755' },
-    { key: '5', name: 'logs', type: 'folder', size: '15.8 MB', modified: '2026-08-01 03:50', permissions: '0755' },
-    { key: '6', name: 'config', type: 'folder', size: '4.2 MB', modified: '2026-07-31 18:20', permissions: '0755' },
-    { key: '7', name: 'server.properties', type: 'file', size: '2.4 KB', modified: '2026-08-01 01:10', permissions: '0644' },
-    { key: '8', name: 'spigot.yml', type: 'file', size: '8.1 KB', modified: '2026-07-30 14:05', permissions: '0644' },
-    { key: '9', name: 'paper-global.yml', type: 'file', size: '12.5 KB', modified: '2026-07-30 14:05', permissions: '0644' },
-    { key: '10', name: 'banned-players.json', type: 'file', size: '1.2 KB', modified: '2026-07-28 09:12', permissions: '0644' },
-    { key: '11', name: 'ops.json', type: 'file', size: '512 B', modified: '2026-07-29 11:30', permissions: '0644' },
-    { key: '12', name: 'whitelist.json', type: 'file', size: '840 B', modified: '2026-07-29 11:30', permissions: '0644' },
-    { key: '13', name: 'paper-1.20.4.jar', type: 'file', size: '42.8 MB', modified: '2026-07-20 10:00', permissions: '0755' },
-  ]);
-
+  const [plugins, setPlugins] = useState<PluginItem[]>([]);
   const [editingFile, setEditingFile] = useState<ServerFileItem | null>(null);
   const [fileContent, setFileContent] = useState('');
 
@@ -1184,7 +1175,7 @@ const MinecraftPanel: React.FC = () => {
   const [installStep, setInstallStep] = useState(0);
 
   // Full server.properties state (65+ parameters)
-  const defaultServerProps = {
+  const defaultServerProps: Record<string, any> = {
     'accepts-transfers': false,
     'allow-flight': false,
     'allow-nether': true,
@@ -1245,7 +1236,7 @@ const MinecraftPanel: React.FC = () => {
     'resource-pack-prompt': '',
     'resource-pack-sha1': '',
     'server-ip': '',
-    'server-port': 30065,
+    'server-port': 25565,
     'simulation-distance': 10,
     'spawn-protection': 16,
     'status-heartbeat-interval': 0,
@@ -1262,10 +1253,352 @@ const MinecraftPanel: React.FC = () => {
   const [configCategory, setConfigCategory] = useState('all');
   const [rawConfigModal, setRawConfigModal] = useState(false);
 
+  // Plugin Marketplace Store state
+  const STORE_BATCH_SIZE = 12;
+  const [storeSubTab, setStoreSubTab] = useState<'store' | 'installed'>('store');
+  const [storeSearch, setStoreSearch] = useState('');
+  const [storeCategory, setStoreCategory] = useState<string>('all');
+  const [storePlatform, setStorePlatform] = useState<string>('all');
+  const [marketplacePlugins, setMarketplacePlugins] = useState<MarketplaceItem[]>(marketplacePluginsList);
+  const [visibleStoreCount, setVisibleStoreCount] = useState<number>(STORE_BATCH_SIZE);
+  const storeSentinelRef = useRef<HTMLDivElement | null>(null);
+  const propSaveTimerRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const filteredMarketplacePlugins = useMemo(() => {
+    const q = storeSearch.trim().toLowerCase();
+    return marketplacePlugins.filter(item => {
+      const matchSearch =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.desc.toLowerCase().includes(q) ||
+        item.author.toLowerCase().includes(q);
+      const matchCategory = storeCategory === 'all' || item.category === storeCategory;
+      const matchPlatform = storePlatform === 'all' || item.platform === storePlatform;
+      return matchSearch && matchCategory && matchPlatform;
+    });
+  }, [marketplacePlugins, storeSearch, storeCategory, storePlatform]);
+
+  const visibleMarketplacePlugins = useMemo(
+    () => filteredMarketplacePlugins.slice(0, visibleStoreCount),
+    [filteredMarketplacePlugins, visibleStoreCount]
+  );
+
+  useEffect(() => {
+    setVisibleStoreCount(STORE_BATCH_SIZE);
+  }, [storeSearch, storeCategory, storePlatform, storeSubTab, activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'plugins' || storeSubTab !== 'store') return;
+    if (visibleStoreCount >= filteredMarketplacePlugins.length) return;
+
+    const sentinel = storeSentinelRef.current;
+    const scrollContainer = document.querySelector('.ant-layout-content') as HTMLElement | null;
+
+    const loadMore = () => {
+      setVisibleStoreCount(prev =>
+        prev < filteredMarketplacePlugins.length
+          ? Math.min(prev + STORE_BATCH_SIZE, filteredMarketplacePlugins.length)
+          : prev
+      );
+    };
+
+    let observer: IntersectionObserver | null = null;
+    if (sentinel && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some(entry => entry.isIntersecting)) {
+            loadMore();
+          }
+        },
+        {
+          root: scrollContainer || null,
+          rootMargin: '220px 0px',
+          threshold: 0.01
+        }
+      );
+      observer.observe(sentinel);
+    }
+
+    const handleScroll = () => {
+      if (!sentinel) return;
+      const rect = sentinel.getBoundingClientRect();
+      const viewHeight = scrollContainer ? scrollContainer.clientHeight : window.innerHeight;
+      if (rect.top <= viewHeight + 240) {
+        loadMore();
+      }
+    };
+
+    const target: EventTarget = scrollContainer || window;
+    target.addEventListener('scroll', handleScroll, { passive: true });
+
+    return () => {
+      if (observer) observer.disconnect();
+      target.removeEventListener('scroll', handleScroll);
+    };
+  }, [activeTab, storeSubTab, visibleStoreCount, filteredMarketplacePlugins.length]);
+
+  const [pluginSearch, setPluginSearch] = useState('');
+  const [selectedPluginRowKeys, setSelectedPluginRowKeys] = useState<React.Key[]>([]);
+  const [pluginBatchAction, setPluginBatchAction] = useState<string | null>(null);
+  const filteredInstalledPlugins = useMemo(
+    () =>
+      plugins.filter(
+        p =>
+          !pluginSearch ||
+          p.name.toLowerCase().includes(pluginSearch.toLowerCase()) ||
+          p.author.toLowerCase().includes(pluginSearch.toLowerCase())
+      ),
+    [plugins, pluginSearch]
+  );
+
+  const [installingPlugin, setInstallingPlugin] = useState<MarketplaceItem | null>(null);
+  const [installingPluginModal, setInstallingPluginModal] = useState(false);
+  const [pluginInstallProgress, setPluginInstallProgress] = useState(0);
+  const [pluginInstallStep, setPluginInstallStep] = useState(0);
+
+  // ===== REAL BACKEND SYNCHRONIZATION HELPERS =====
+  const syncPluginsState = (installedList: PluginItem[]) => {
+    setPlugins(installedList);
+    const installedNamesLower = new Set(installedList.map(p => p.name.toLowerCase()));
+    const installedKeysLower = new Set(installedList.map(p => p.key.toLowerCase()));
+    const installedCleanLower = new Set(
+      installedList.map(p => p.name.replace(/[^a-zA-Z0-9._-]/g, '').toLowerCase())
+    );
+    setMarketplacePlugins(prev =>
+      prev.map(item => ({
+        ...item,
+        installed:
+          installedNamesLower.has(item.name.toLowerCase()) ||
+          installedKeysLower.has(item.id.toLowerCase()) ||
+          installedKeysLower.has(item.name.replace(/[^a-zA-Z0-9._-]/g, '').toLowerCase()) ||
+          installedCleanLower.has(item.name.replace(/[^a-zA-Z0-9._-]/g, '').toLowerCase())
+      }))
+    );
+  };
+
+  useEffect(() => {
+    const q = storeSearch.trim();
+    if (q.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const facets = encodeURIComponent(
+          JSON.stringify([['categories:paper', 'categories:spigot', 'categories:bukkit', 'categories:purpur', 'categories:folia']])
+        );
+        const res = await fetch(`https://api.modrinth.com/v2/search?query=${encodeURIComponent(q)}&limit=30&facets=${facets}`);
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        const hits = Array.isArray(data?.hits) ? data.hits : [];
+        if (hits.length === 0 || cancelled) return;
+
+        setMarketplacePlugins(prev => {
+          const existingIds = new Set(prev.map(p => p.id.toLowerCase()));
+          const existingNames = new Set(prev.map(p => p.name.toLowerCase()));
+          const installedNamesLower = new Set(plugins.map(p => p.name.toLowerCase()));
+          const installedKeysLower = new Set(plugins.map(p => p.key.toLowerCase()));
+
+          const added: MarketplaceItem[] = [];
+          for (const h of hits) {
+            const slug = String(h.slug || h.project_id || '').toLowerCase();
+            const title = String(h.title || '').trim();
+            if (!slug || !title || existingIds.has(slug) || existingNames.has(title.toLowerCase())) continue;
+            existingIds.add(slug);
+            existingNames.add(title.toLowerCase());
+
+            const cats: string[] = Array.isArray(h.categories) ? h.categories : [];
+            let category: MarketplaceItem['category'] = 'gameplay';
+            if (cats.some(c => ['management', 'utility', 'security'].includes(c))) category = 'admin';
+            else if (cats.some(c => ['worldgen', 'adventure', 'transportation'].includes(c))) category = 'world';
+            else if (cats.some(c => ['optimization', 'library'].includes(c))) category = 'performance';
+            else if (cats.some(c => ['social', 'decoration', 'gui', 'atmosphere'].includes(c))) category = 'cosmetics';
+
+            const dlNum = Number(h.downloads || 0);
+            const downloads =
+              dlNum >= 1_000_000 ? `${(dlNum / 1_000_000).toFixed(1)}M` : dlNum >= 1_000 ? `${(dlNum / 1_000).toFixed(1)}K` : String(dlNum);
+
+            const cleanName = title.replace(/[^a-zA-Z0-9._-]/g, '').toLowerCase();
+            const isInstalled =
+              installedNamesLower.has(title.toLowerCase()) ||
+              installedKeysLower.has(slug) ||
+              installedKeysLower.has(cleanName);
+
+            const versions = Array.isArray(h.versions) && h.versions.length > 0 ? h.versions[h.versions.length - 1] : '1.20.4';
+            added.push({
+              id: slug,
+              name: title,
+              author: String(h.author || 'Modrinth'),
+              downloads,
+              rating: 4.9,
+              platform: 'Modrinth',
+              category,
+              version: String(versions).replace(/^v/i, ''),
+              size: '1.2 MB',
+              desc: String(h.description || `${title} - Minecraft server plugin`).replace(/\s+/g, ' ').trim(),
+              icon: getCategoryIcon(category),
+              imageUrl: h.icon_url || resolvePluginImageUrl(slug || title),
+              installed: isInstalled
+            });
+          }
+          return added.length > 0 ? [...prev, ...added] : prev;
+        });
+      } catch {
+        // Ignore network errors on live search
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [storeSearch, plugins]);
+
+  const syncPlayersState = (allPlayers: PlayerDetail[]) => {
+    const list: Player[] = allPlayers.map(p => ({
+      key: p.uuid,
+      uuid: p.uuid,
+      name: p.name,
+      ping: p.ping,
+      playtime: p.playtime,
+      dimension: p.dimension,
+      isOp: p.isOp
+    }));
+    const detailMap: Record<string, PlayerDetail> = {};
+    for (const p of allPlayers) {
+      detailMap[p.uuid] = p;
+    }
+    setPlayers(list);
+    setPlayerDetails(detailMap);
+  };
+
+  const fetchServerStatus = async () => {
+    try {
+      const res = await minecraftApi.getStatus();
+      const d = res.data;
+      if (!d) return;
+      setServerState(d.state || 'stopped');
+      setTps(typeof d.tps === 'number' ? d.tps : 0);
+      setCpu(typeof d.cpuPercent === 'number' ? d.cpuPercent : 0);
+      setRam(typeof d.ramUsedGb === 'number' ? d.ramUsedGb : 0);
+      setMaxRam(typeof d.ramMaxGb === 'number' ? d.ramMaxGb : 2.0);
+      setOnlineCount(typeof d.onlinePlayers === 'number' ? d.onlinePlayers : 0);
+      setMaxPlayers(typeof d.maxPlayers === 'number' ? d.maxPlayers : 20);
+      if (d.address) setServerAddress(d.address);
+      if (d.javaVersion) setJavaVersion(d.javaVersion);
+      if (d.uptimeFormatted) setUptimeStr(d.uptimeFormatted);
+      if (d.jvmArgs) setJvmArgs(d.jvmArgs);
+      if (d.core?.name && d.core?.version) {
+        setActiveCore(prev =>
+          prev.name === d.core.name && prev.version === d.core.version
+            ? prev
+            : { name: d.core.name, version: d.core.version }
+        );
+      }
+    } catch {}
+  };
+
+  const fetchConsoleLogs = async () => {
+    try {
+      const res = await minecraftApi.getConsoleLogs(200);
+      if (Array.isArray(res.data?.logs)) {
+        const nextLogs: string[] = res.data.logs;
+        setLogs(prev => {
+          if (prev.length === nextLogs.length && prev[prev.length - 1] === nextLogs[nextLogs.length - 1]) {
+            return prev;
+          }
+          return nextLogs;
+        });
+      }
+      if (res.data?.state) {
+        setServerState(res.data.state);
+      }
+    } catch {}
+  };
+
+  const fetchAllData = async () => {
+    try {
+      const [statusRes, logsRes, cfgRes, playersRes, pluginsRes, backupsRes] = await Promise.all([
+        minecraftApi.getStatus(),
+        minecraftApi.getConsoleLogs(200),
+        minecraftApi.getConfig(),
+        minecraftApi.getPlayers(),
+        minecraftApi.getPlugins(),
+        minecraftApi.getBackups()
+      ]);
+      if (statusRes.data) {
+        const d = statusRes.data;
+        setServerState(d.state || 'stopped');
+        setTps(typeof d.tps === 'number' ? d.tps : 0);
+        setCpu(typeof d.cpuPercent === 'number' ? d.cpuPercent : 0);
+        setRam(typeof d.ramUsedGb === 'number' ? d.ramUsedGb : 0);
+        setMaxRam(typeof d.ramMaxGb === 'number' ? d.ramMaxGb : 2.0);
+        setOnlineCount(typeof d.onlinePlayers === 'number' ? d.onlinePlayers : 0);
+        setMaxPlayers(typeof d.maxPlayers === 'number' ? d.maxPlayers : 20);
+        if (d.address) setServerAddress(d.address);
+        if (d.javaVersion) setJavaVersion(d.javaVersion);
+        if (d.uptimeFormatted) setUptimeStr(d.uptimeFormatted);
+        if (d.jvmArgs) setJvmArgs(d.jvmArgs);
+        if (d.core?.name && d.core?.version) {
+          setActiveCore({ name: d.core.name, version: d.core.version });
+        }
+      }
+      if (Array.isArray(logsRes.data?.logs)) {
+        setLogs(logsRes.data.logs);
+      }
+      if (cfgRes.data) {
+        setServerProps(prev => ({ ...prev, ...cfgRes.data }));
+      }
+      if (Array.isArray(playersRes.data)) {
+        syncPlayersState(playersRes.data);
+      }
+      if (Array.isArray(pluginsRes.data)) {
+        syncPluginsState(pluginsRes.data);
+      }
+      if (Array.isArray(backupsRes.data)) {
+        setBackups(backupsRes.data);
+      }
+    } catch (err) {
+      console.error('Failed to load initial Minecraft server data:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchAllData();
+    const interval = setInterval(() => {
+      fetchServerStatus();
+      if (window.location.pathname.startsWith('/console')) {
+        fetchConsoleLogs();
+      }
+    }, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
   const handlePropChange = (key: string, val: any) => {
     setServerProps(prev => ({ ...prev, [key]: val }));
-    message.success({ content: `Đã tự động cập nhật: ${key} = ${val}`, key: 'auto_save_prop', duration: 1.5 });
-    setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} INFO]: [ServerProperties]: Realtime updated ${key} = ${val}`]);
+    if (propSaveTimerRef.current[key]) {
+      clearTimeout(propSaveTimerRef.current[key]);
+    }
+    propSaveTimerRef.current[key] = setTimeout(async () => {
+      try {
+        await minecraftApi.updateConfig({ [key]: val });
+        message.success({ content: `Đã lưu cấu hình: ${key} = ${val}`, key: 'auto_save_prop', duration: 1.5 });
+        fetchServerStatus();
+      } catch (err: any) {
+        message.error(err?.response?.data?.message || 'Không thể lưu tham số cấu hình');
+      }
+    }, 300);
+  };
+
+  const handleResetProps = async () => {
+    try {
+      const res = await minecraftApi.resetConfig();
+      if (res.data) {
+        setServerProps(res.data);
+      }
+      message.info('Đã khôi phục tất cả thông số server.properties về mặc định!');
+      fetchServerStatus();
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể khôi phục cấu hình mặc định');
+    }
   };
 
   const generateRawProperties = () => {
@@ -1274,18 +1607,57 @@ const MinecraftPanel: React.FC = () => {
       .join('\n');
   };
 
-  // Plugin Marketplace Store state
-  const [storeSubTab, setStoreSubTab] = useState<'store' | 'installed'>('store');
-  const [storeSearch, setStoreSearch] = useState('');
-  const [storeCategory, setStoreCategory] = useState<string>('all');
-  const [storePlatform, setStorePlatform] = useState<string>('all');
-  const [marketplacePlugins, setMarketplacePlugins] = useState<MarketplaceItem[]>(marketplacePluginsList);
+  const handleExecutePlayerBatch = async () => {
+    if (!playerBatchAction) {
+      message.warning('Vui lòng chọn thao tác hàng loạt!');
+      return;
+    }
+    if (selectedPlayerRowKeys.length === 0) {
+      message.warning('Vui lòng chọn người chơi trước!');
+      return;
+    }
+    try {
+      const count = selectedPlayerRowKeys.length;
+      const res = await minecraftApi.batchPlayers(
+        selectedPlayerRowKeys.map(String),
+        playerBatchAction as 'kick' | 'ban' | 'op'
+      );
+      if (Array.isArray(res.data)) {
+        syncPlayersState(res.data);
+      }
+      setSelectedPlayerRowKeys([]);
+      fetchServerStatus();
+      message.success(`Đã thực hiện thao tác hàng loạt: ${playerBatchAction.toUpperCase()} cho ${count} người chơi`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Lỗi khi thực thi thao tác hàng loạt');
+    }
+  };
 
-  const [pluginSearch, setPluginSearch] = useState('');
-  const [selectedPluginRowKeys, setSelectedPluginRowKeys] = useState<React.Key[]>([]);
-  const [pluginBatchAction, setPluginBatchAction] = useState<string | null>(null);
+  const handleExecuteBackupBatch = async () => {
+    if (!backupBatchAction) {
+      message.warning('Vui lòng chọn thao tác hàng loạt!');
+      return;
+    }
+    if (selectedBackupRowKeys.length === 0) {
+      message.warning('Vui lòng chọn backup trước!');
+      return;
+    }
+    if (backupBatchAction === 'delete') {
+      try {
+        const count = selectedBackupRowKeys.length;
+        const res = await minecraftApi.batchDeleteBackups(selectedBackupRowKeys.map(String));
+        if (Array.isArray(res.data)) {
+          setBackups(res.data);
+        }
+        setSelectedBackupRowKeys([]);
+        message.success(`Đã xóa ${count} bản sao lưu.`);
+      } catch (err: any) {
+        message.error(err?.response?.data?.message || 'Không thể xóa bản sao lưu');
+      }
+    }
+  };
 
-  const handleExecutePluginBatch = () => {
+  const handleExecutePluginBatch = async () => {
     if (!pluginBatchAction) {
       message.warning('Vui lòng chọn thao tác cần thực hiện!');
       return;
@@ -1294,55 +1666,126 @@ const MinecraftPanel: React.FC = () => {
       message.warning('Vui lòng chọn ít nhất một plugin!');
       return;
     }
-    if (pluginBatchAction === 'enable') {
-      setPlugins(prev => prev.map(p => selectedPluginRowKeys.includes(p.key) ? { ...p, status: true } : p));
-      message.success(`Đã bật ${selectedPluginRowKeys.length} plugin được chọn.`);
-    } else if (pluginBatchAction === 'disable') {
-      setPlugins(prev => prev.map(p => selectedPluginRowKeys.includes(p.key) ? { ...p, status: false } : p));
-      message.success(`Đã tắt ${selectedPluginRowKeys.length} plugin được chọn.`);
-    } else if (pluginBatchAction === 'uninstall') {
-      const uninstallNames = plugins.filter(p => selectedPluginRowKeys.includes(p.key)).map(p => p.name);
-      setPlugins(prev => prev.filter(p => !selectedPluginRowKeys.includes(p.key)));
-      setMarketplacePlugins(prev => prev.map(p => uninstallNames.includes(p.name) ? { ...p, installed: false } : p));
-      message.success(`Đã gỡ cài đặt ${selectedPluginRowKeys.length} plugin được chọn.`);
+    try {
+      const count = selectedPluginRowKeys.length;
+      const res = await minecraftApi.batchPlugins(
+        selectedPluginRowKeys.map(String),
+        pluginBatchAction as 'enable' | 'disable' | 'uninstall'
+      );
+      if (Array.isArray(res.data)) {
+        syncPluginsState(res.data);
+      }
+      if (pluginBatchAction === 'enable') {
+        message.success(`Đã bật ${count} plugin được chọn.`);
+      } else if (pluginBatchAction === 'disable') {
+        message.success(`Đã tắt ${count} plugin được chọn.`);
+      } else if (pluginBatchAction === 'uninstall') {
+        message.success(`Đã gỡ cài đặt ${count} plugin được chọn.`);
+      }
+      setSelectedPluginRowKeys([]);
+      setPluginBatchAction(null);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể thực hiện thao tác hàng loạt trên plugin');
     }
-    setSelectedPluginRowKeys([]);
-    setPluginBatchAction(null);
   };
 
-  const [installingPlugin, setInstallingPlugin] = useState<MarketplaceItem | null>(null);
-  const [installingPluginModal, setInstallingPluginModal] = useState(false);
-  const [pluginInstallProgress, setPluginInstallProgress] = useState(0);
-  const [pluginInstallStep, setPluginInstallStep] = useState(0);
-
-  const handleInstallPlugin = (item: MarketplaceItem) => {
+  const handleInstallPlugin = async (item: MarketplaceItem) => {
     setInstallingPlugin(item);
     setInstallingPluginModal(true);
-    setPluginInstallProgress(25);
+    setPluginInstallProgress(30);
     setPluginInstallStep(1);
 
-    setTimeout(() => {
-      setPluginInstallProgress(60);
-      setPluginInstallStep(2);
+    try {
       setTimeout(() => {
-        setPluginInstallProgress(90);
-        setPluginInstallStep(3);
+        setPluginInstallProgress(65);
+        setPluginInstallStep(2);
+      }, 250);
+
+      const res = await minecraftApi.installPlugin({
+        id: item.id,
+        name: item.name,
+        version: item.version,
+        author: item.author,
+        desc: item.desc,
+        imageUrl: item.imageUrl || resolvePluginImageUrl(item.id || item.name)
+      });
+
+      setPluginInstallProgress(90);
+      setPluginInstallStep(3);
+
+      setTimeout(() => {
+        setPluginInstallProgress(100);
+        setPluginInstallStep(4);
+        if (Array.isArray(res.data)) {
+          syncPluginsState(res.data);
+        }
         setTimeout(() => {
-          setPluginInstallProgress(100);
-          setPluginInstallStep(4);
-          setTimeout(() => {
-            setInstallingPluginModal(false);
-            setMarketplacePlugins(prev => prev.map(p => p.id === item.id ? { ...p, installed: true } : p));
-            setPlugins(prev => [
-              ...prev,
-              { key: String(prev.length + 1), name: item.name, version: item.version, author: item.author, size: item.size, status: true }
-            ]);
-            message.success(`Đã cài đặt plugin ${item.name} v${item.version} thành công!`);
-            setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} INFO]: [PluginManager]: Installed ${item.name} v${item.version}`]);
-          }, 800);
-        }, 1000);
-      }, 1000);
-    }, 1000);
+          setInstallingPluginModal(false);
+          message.success(`Đã cài đặt plugin ${item.name} v${item.version} thành công!`);
+          fetchConsoleLogs();
+        }, 300);
+      }, 300);
+    } catch (err: any) {
+      setInstallingPluginModal(false);
+      message.error(err?.response?.data?.message || 'Không thể cài đặt plugin');
+    }
+  };
+
+  const handleUploadPluginJar = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith('.jar')) {
+      message.error('Chỉ hỗ trợ tải lên tệp plugin định dạng .jar');
+      return false;
+    }
+    message.loading({ content: `Đang tải lên plugin ${file.name}...`, key: 'upload_plugin' });
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const str = String(reader.result || '');
+          const idx = str.indexOf('base64,');
+          resolve(idx >= 0 ? str.slice(idx + 7) : str);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const res = await minecraftApi.uploadPlugin(file.name, base64);
+      if (Array.isArray(res.data)) {
+        syncPluginsState(res.data);
+      }
+      setStoreSubTab('installed');
+      message.success({ content: `Đã tải lên và cài đặt ${file.name} thành công!`, key: 'upload_plugin' });
+    } catch (err: any) {
+      message.error({ content: err?.response?.data?.message || 'Lỗi tải lên plugin', key: 'upload_plugin' });
+    }
+    return false;
+  };
+
+  const handleOpenPluginConfig = async (pluginRecord: PluginItem) => {
+    try {
+      const res = await minecraftApi.getPluginConfig(pluginRecord.key);
+      setEditingFile({
+        key: pluginRecord.key,
+        name: `plugins/${pluginRecord.key}/config.yml`,
+        type: 'file',
+        size: pluginRecord.size,
+        modified: new Date().toISOString(),
+        permissions: '0644'
+      });
+      setFileContent(res.data?.content ?? '');
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể mở tệp cấu hình plugin');
+    }
+  };
+
+  const handleSavePluginConfigModal = async () => {
+    if (!editingFile) return;
+    try {
+      await minecraftApi.savePluginConfig(editingFile.key, fileContent);
+      message.success(`Đã lưu tệp ${editingFile.name} thành công!`);
+      setEditingFile(null);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể lưu cấu hình plugin');
+    }
   };
 
   const handleInstallCore = (software: SoftwareCore) => {
@@ -1352,25 +1795,36 @@ const MinecraftPanel: React.FC = () => {
     setInstallStep(0);
   };
 
-  const startInstallation = () => {
+  const startInstallation = async () => {
     if (!targetSoftware) return;
     setInstalling(true);
     const chosenVer = selectedVersions[targetSoftware.id] || targetSoftware.versions[0].value;
 
-    setInstallStep(1); // Backup
-    setTimeout(() => {
-      setInstallStep(2); // Download
-      setTimeout(() => {
-        setInstallStep(3); // Configure
-        setTimeout(() => {
-          setInstalling(false);
-          setInstallModalVisible(false);
-          setActiveCore({ name: targetSoftware.name, version: chosenVer });
-          message.success(`Đã chuyển đổi thành công sang ${targetSoftware.name} (${chosenVer})!`);
-          setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} INFO]: [System]: Server software switched to ${targetSoftware.name} (${chosenVer})`]);
-        }, 1500);
-      }, 1500);
-    }, 1200);
+    setInstallStep(1);
+    const stepTimer = setTimeout(() => setInstallStep(2), 500);
+    try {
+      const res = await minecraftApi.installSoftware({
+        id: targetSoftware.id,
+        name: targetSoftware.name,
+        category: targetSoftware.category,
+        version: chosenVer
+      });
+      clearTimeout(stepTimer);
+      setInstallStep(3);
+      if (res.data?.core) {
+        setActiveCore({ name: res.data.core.name, version: res.data.core.version });
+      } else {
+        setActiveCore({ name: targetSoftware.name, version: chosenVer });
+      }
+      await fetchAllData();
+      setInstalling(false);
+      setInstallModalVisible(false);
+      message.success(`Đã chuyển đổi thành công sang ${targetSoftware.name} (${chosenVer})!`);
+    } catch (err: any) {
+      clearTimeout(stepTimer);
+      setInstalling(false);
+      message.error(err?.response?.data?.message || 'Lỗi khi cài đặt phần mềm máy chủ');
+    }
   };
 
   // Auto-scroll log console
@@ -1380,99 +1834,222 @@ const MinecraftPanel: React.FC = () => {
     }
   }, [logs]);
 
-  // Dynamic status simulation
-  useEffect(() => {
-    if (serverState !== 'running') return;
-    const interval = setInterval(() => {
-      setCpu(+(10 + Math.random() * 8).toFixed(1));
-      setRam(+(3.3 + Math.random() * 0.3).toFixed(1));
-      setTps(+(19.9 + Math.random() * 0.1).toFixed(1));
-    }, 3000);
-    return () => clearInterval(interval);
-  }, [serverState]);
-
   const handleCopyIp = () => {
-    navigator.clipboard.writeText('mc.minepanel.io:25565');
+    navigator.clipboard.writeText(serverAddress);
     setCopied(true);
-    message.success('Đã sao chép IP máy chủ: mc.minepanel.io:25565');
+    message.success(`Đã sao chép IP máy chủ: ${serverAddress}`);
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleStartServer = () => {
+  const handleStartServer = async () => {
     setServerState('starting');
     message.loading({ content: 'Đang khởi động máy chủ Minecraft...', key: 'server_state' });
-    setTimeout(() => {
-      setServerState('running');
+    try {
+      const res = await minecraftApi.start();
+      if (res.data?.state) setServerState(res.data.state);
+      await fetchServerStatus();
+      await fetchConsoleLogs();
       message.success({ content: 'Máy chủ Minecraft đã khởi động thành công!', key: 'server_state' });
-      setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} INFO]: [Server thread/INFO]: Server started on port 25565`]);
-    }, 2500);
+    } catch (err: any) {
+      setServerState('stopped');
+      message.error({ content: err?.response?.data?.message || 'Không thể khởi động máy chủ', key: 'server_state' });
+    }
   };
 
-  const handleStopServer = () => {
-    setServerState('stopped');
-    message.warning('Máy chủ Minecraft đã dừng.');
-    setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} INFO]: [Server thread/INFO]: Stopping the server`]);
+  const handleStopServer = async () => {
+    message.loading({ content: 'Đang dừng máy chủ Minecraft...', key: 'server_state' });
+    try {
+      const res = await minecraftApi.stop();
+      if (res.data?.state) setServerState(res.data.state);
+      await fetchServerStatus();
+      await fetchConsoleLogs();
+      message.warning({ content: 'Máy chủ Minecraft đã dừng.', key: 'server_state' });
+    } catch (err: any) {
+      message.error({ content: err?.response?.data?.message || 'Lỗi khi dừng máy chủ', key: 'server_state' });
+    }
   };
 
-  const handleRestartServer = () => {
+  const handleRestartServer = async () => {
     setServerState('restarting');
     message.loading({ content: 'Đang khởi động lại máy chủ...', key: 'server_state' });
-    setTimeout(() => {
-      setServerState('running');
+    try {
+      const res = await minecraftApi.restart();
+      if (res.data?.state) setServerState(res.data.state);
+      await fetchServerStatus();
+      await fetchConsoleLogs();
       message.success({ content: 'Máy chủ Minecraft đã khởi động lại hoàn tất!', key: 'server_state' });
-      setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} INFO]: [Server thread/INFO]: Server restarted successfully.`]);
-    }, 3000);
+    } catch (err: any) {
+      message.error({ content: err?.response?.data?.message || 'Lỗi khi khởi động lại máy chủ', key: 'server_state' });
+    }
   };
 
-  const handleSendCommand = () => {
+  const handleKillServer = async () => {
+    try {
+      const res = await minecraftApi.kill();
+      if (res.data?.state) setServerState(res.data.state);
+      await fetchServerStatus();
+      await fetchConsoleLogs();
+      message.warning('Đã buộc dừng (SIGKILL) tiến trình máy chủ Minecraft.');
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể buộc dừng máy chủ');
+    }
+  };
+
+  const handleSendCommand = async () => {
     if (!commandInput.trim()) return;
     const cmd = commandInput.trim();
-    setLogs(prev => [...prev, `> ${cmd}`, `[${new Date().toLocaleTimeString()} INFO]: [Console]: Executed command '${cmd}'`]);
-    message.info(`Đã gửi lệnh: ${cmd}`);
     setCommandInput('');
+    try {
+      const res = await minecraftApi.sendConsoleCommand(cmd);
+      if (Array.isArray(res.data?.logs)) {
+        setLogs(res.data.logs);
+      } else {
+        await fetchConsoleLogs();
+      }
+      await fetchServerStatus();
+      message.info(`Đã gửi lệnh: ${cmd}`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể thực thi lệnh console');
+    }
   };
 
-  const handleKickPlayer = (name: string) => {
-    setPlayers(prev => prev.filter(p => p.name !== name));
-    setOnlineCount(prev => Math.max(0, prev - 1));
-    setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} INFO]: [Server thread/INFO]: Kicked player ${name} from server`]);
-    message.success(`Đã kick người chơi ${name} khỏi máy chủ.`);
+  const handleKickPlayer = async (uuidOrName: string) => {
+    try {
+      const target = players.find(p => p.name === uuidOrName || p.uuid === uuidOrName);
+      await minecraftApi.kickPlayer(target ? target.uuid : uuidOrName);
+      const playersRes = await minecraftApi.getPlayers();
+      if (Array.isArray(playersRes.data)) syncPlayersState(playersRes.data);
+      fetchServerStatus();
+      message.success(`Đã kick người chơi ${target?.name || uuidOrName} khỏi máy chủ.`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể kick người chơi');
+    }
   };
 
-  const handleToggleOp = (name: string) => {
-    setPlayers(prev => prev.map(p => p.name === name ? { ...p, isOp: !p.isOp } : p));
-    const player = players.find(p => p.name === name);
-    const newStatus = player ? !player.isOp : false;
-    message.success(`Đã ${newStatus ? 'cấp quyền OP' : 'tước quyền OP'} cho ${name}`);
-    setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} INFO]: [Server thread/INFO]: ${newStatus ? 'Opped' : 'De-opped'} ${name}`]);
+  const handleToggleOp = async (uuidOrName: string) => {
+    try {
+      const target = players.find(p => p.name === uuidOrName || p.uuid === uuidOrName);
+      const res = await minecraftApi.togglePlayerOp(target ? target.uuid : uuidOrName);
+      const updated: PlayerDetail = res.data;
+      const playersRes = await minecraftApi.getPlayers();
+      if (Array.isArray(playersRes.data)) syncPlayersState(playersRes.data);
+      message.success(`Đã ${updated.isOp ? 'cấp quyền OP' : 'tước quyền OP'} cho ${updated.name}`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể thay đổi quyền OP');
+    }
+  };
+
+  const openWhitelistModal = async () => {
+    try {
+      const res = await minecraftApi.getWhitelist();
+      setWhitelistItems(Array.isArray(res.data) ? res.data : []);
+      setWhitelistModalOpen(true);
+    } catch {
+      setWhitelistModalOpen(true);
+    }
+  };
+
+  const handleAddWhitelistPlayer = async () => {
+    const clean = newWhitelistName.trim();
+    if (!clean) {
+      message.warning('Vui lòng nhập tên người chơi!');
+      return;
+    }
+    try {
+      const res = await minecraftApi.addWhitelist(clean);
+      setWhitelistItems(Array.isArray(res.data) ? res.data : []);
+      setNewWhitelistName('');
+      const playersRes = await minecraftApi.getPlayers();
+      if (Array.isArray(playersRes.data)) syncPlayersState(playersRes.data);
+      message.success(`Đã thêm ${clean} vào Whitelist!`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể thêm Whitelist');
+    }
+  };
+
+  const handleRemoveWhitelistPlayer = async (name: string) => {
+    try {
+      const res = await minecraftApi.removeWhitelist(name);
+      setWhitelistItems(Array.isArray(res.data) ? res.data : []);
+      message.success(`Đã xóa ${name} khỏi Whitelist.`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể xóa khỏi Whitelist');
+    }
+  };
+
+  const openBanModal = async () => {
+    try {
+      const res = await minecraftApi.getBans();
+      setBanItems(Array.isArray(res.data) ? res.data : []);
+      setBanModalOpen(true);
+    } catch {
+      setBanModalOpen(true);
+    }
+  };
+
+  const handleAddBanPlayer = async () => {
+    const clean = newBanName.trim();
+    if (!clean) {
+      message.warning('Vui lòng nhập tên người chơi cần Ban!');
+      return;
+    }
+    try {
+      const res = await minecraftApi.banPlayer(clean, newBanReason.trim() || 'Banned by Administrator');
+      setBanItems(Array.isArray(res.data) ? res.data : []);
+      setNewBanName('');
+      setNewBanReason('');
+      const playersRes = await minecraftApi.getPlayers();
+      if (Array.isArray(playersRes.data)) syncPlayersState(playersRes.data);
+      message.success(`Đã cấm (Ban) người chơi ${clean}!`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể Ban người chơi');
+    }
+  };
+
+  const handlePardonPlayer = async (name: string) => {
+    try {
+      const res = await minecraftApi.pardonPlayer(name);
+      setBanItems(Array.isArray(res.data) ? res.data : []);
+      message.success(`Đã gỡ lệnh cấm (Pardon) cho ${name}.`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể gỡ Ban');
+    }
   };
 
   useEffect(() => {
     if (playerKey) {
       setEditingPlayerKey(playerKey);
+      minecraftApi.getPlayer(playerKey).then(res => {
+        if (res.data) {
+          setPlayerDetails(prev => ({ ...prev, [res.data.uuid]: res.data }));
+        }
+      }).catch(() => {});
     } else {
       setEditingPlayerKey(null);
     }
   }, [playerKey]);
 
-  // Player Detail Panel handlers
   const handleOpenPlayerDetail = (record: Player) => {
     setEditingPlayerKey(record.uuid);
     setDetailActiveTab('status');
     navigate(`${basePath}/players/${record.uuid}`);
   };
 
-  const handleSavePlayerDetail = (updated: PlayerDetail) => {
+  const handleSavePlayerDetail = async (updated: PlayerDetail) => {
     setPlayerDetails(prev => ({
       ...prev,
       [updated.uuid]: updated
     }));
-    // Sync with main players list by UUID
     setPlayers(prev => prev.map(p => p.uuid === updated.uuid ? {
       ...p,
       dimension: updated.dimension,
       isOp: updated.isOp
     } : p));
+    try {
+      await minecraftApi.updatePlayer(updated.uuid, updated);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể lưu dữ liệu người chơi');
+    }
   };
 
   const handleSlotClick = (slotNumber: number, type: 'inventory' | 'enderChest') => {
@@ -1589,52 +2166,94 @@ const MinecraftPanel: React.FC = () => {
   };
 
   // Player action shortcuts
-  const triggerPlayerKill = (key: string) => {
+  const triggerPlayerKill = async (key: string) => {
     const detail = playerDetails[key];
     if (!detail) return;
-    const updated = { ...detail, health: 0 };
-    handleSavePlayerDetail(updated);
-    setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} WARN]: Player ${detail.name} was killed by administrator command.`]);
-    message.error(`Đã tiêu diệt người chơi ${detail.name}!`);
+    try {
+      const res = await minecraftApi.executePlayerAction(key, 'kill');
+      if (res.data) {
+        setPlayerDetails(prev => ({ ...prev, [key]: res.data }));
+      }
+      message.error(`Đã tiêu diệt người chơi ${detail.name}!`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể thực thi lệnh Kill');
+    }
   };
 
-  const triggerPlayerRespawn = (key: string) => {
+  const triggerPlayerRespawn = async (key: string) => {
     const detail = playerDetails[key];
     if (!detail) return;
-    const updated = {
-      ...detail,
-      health: 20,
-      food: 20,
-      posX: 0,
-      posY: 64,
-      posZ: 0,
-      dimension: 'Overworld'
-    };
-    handleSavePlayerDetail(updated);
-    setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()} INFO]: Player ${detail.name} has respawned at Spawn coordinates.`]);
-    message.success(`Đã hồi sinh người chơi ${detail.name} tại Spawn!`);
+    try {
+      const res = await minecraftApi.executePlayerAction(key, 'respawn');
+      if (res.data) {
+        setPlayerDetails(prev => ({ ...prev, [key]: res.data }));
+      }
+      message.success(`Đã hồi sinh người chơi ${detail.name} tại Spawn!`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể hồi sinh người chơi');
+    }
   };
 
-  const triggerPlayerHeal = (key: string) => {
+  const triggerPlayerHeal = async (key: string) => {
     const detail = playerDetails[key];
     if (!detail) return;
-    const updated = { ...detail, health: 20, food: 20 };
-    handleSavePlayerDetail(updated);
-    message.success(`Đã hồi phục máu và thức ăn tối đa cho ${detail.name}!`);
+    try {
+      const res = await minecraftApi.executePlayerAction(key, 'heal');
+      if (res.data) {
+        setPlayerDetails(prev => ({ ...prev, [key]: res.data }));
+      }
+      message.success(`Đã hồi phục máu và thức ăn tối đa cho ${detail.name}!`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể hồi máu người chơi');
+    }
   };
 
-  const handleCreateBackup = () => {
-    const newKey = String(backups.length + 1);
-    const dateStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
-    const filename = `backup-manual-${Date.now().toString().substring(6)}.zip`;
+  const handleCreateBackup = async () => {
     message.loading({ content: 'Đang nén dữ liệu tạo bản sao lưu mới...', key: 'backup' });
-    setTimeout(() => {
-      setBackups(prev => [
-        { key: newKey, filename, date: dateStr, size: '1.45 GB', type: 'Thủ công' },
-        ...prev
-      ]);
+    try {
+      const res = await minecraftApi.createBackup('Thủ công');
+      if (Array.isArray(res.data)) {
+        setBackups(res.data);
+      }
       message.success({ content: 'Đã tạo bản sao lưu mới thành công!', key: 'backup' });
-    }, 1500);
+    } catch (err: any) {
+      message.error({ content: err?.response?.data?.message || 'Không thể tạo bản sao lưu', key: 'backup' });
+    }
+  };
+
+  const handleCleanupBackups = async () => {
+    try {
+      const res = await minecraftApi.cleanupBackups(2);
+      if (Array.isArray(res.data?.backups)) {
+        setBackups(res.data.backups);
+      }
+      message.success(`Đã dọn dẹp ${res.data?.deletedCount ?? 0} bản sao lưu cũ (giữ lại 2 bản mới nhất)!`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể dọn rác sao lưu');
+    }
+  };
+
+  const handleRestoreBackup = async (filename: string) => {
+    message.loading({ content: `Đang khôi phục dữ liệu từ ${filename}...`, key: 'restore_backup' });
+    try {
+      await minecraftApi.restoreBackup(filename);
+      await fetchAllData();
+      message.success({ content: `Đã khôi phục dữ liệu từ bản sao lưu ${filename}`, key: 'restore_backup' });
+    } catch (err: any) {
+      message.error({ content: err?.response?.data?.message || 'Không thể khôi phục bản sao lưu', key: 'restore_backup' });
+    }
+  };
+
+  const handleDeleteSingleBackup = async (filename: string) => {
+    try {
+      const res = await minecraftApi.deleteBackup(filename);
+      if (Array.isArray(res.data)) {
+        setBackups(res.data);
+      }
+      message.success(`Đã xóa bản sao lưu ${filename}`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể xóa bản sao lưu');
+    }
   };
 
   // SVG Hearts & Hunger rendering helpers
@@ -2485,7 +3104,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'overview',
               label: 'Tổng quan',
-              children: (
+              children: activeTab !== 'overview' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   {/* Header Banner Card */}
                   <Card
@@ -2539,7 +3158,7 @@ const MinecraftPanel: React.FC = () => {
                             <Space align="center" wrap style={{ marginTop: 4 }}>
                               <Text type="secondary">IP Kết nối:</Text>
                               <Text code style={{ fontWeight: 600, color: '#009688', margin: 0 }}>
-                                mc.minepanel.io:25565
+                                {serverAddress}
                               </Text>
                               <Button
                                 size="small"
@@ -2568,7 +3187,7 @@ const MinecraftPanel: React.FC = () => {
                           <Button icon={<ReloadOutlined />} onClick={handleRestartServer} disabled={serverState === 'stopped'}>
                             Khởi động lại
                           </Button>
-                          <Popconfirm title="Bạn có chắc chắn muốn ép dừng ngay lập tức?" onConfirm={handleStopServer} okText="Ép dừng" cancelText="Hủy">
+                          <Popconfirm title="Bạn có chắc chắn muốn ép dừng ngay lập tức?" onConfirm={handleKillServer} okText="Ép dừng" cancelText="Hủy">
                             <Button icon={<PoweroffOutlined />} type="dashed" danger disabled={serverState === 'stopped'}>
                               Ép dừng (Kill)
                             </Button>
@@ -2612,20 +3231,20 @@ const MinecraftPanel: React.FC = () => {
                     <Col xs={24} md={14}>
                       <Card title={<Space><ToolOutlined />Thông tin chi tiết máy chủ</Space>} size="small" style={{ borderRadius: 6 }}>
                         <Row gutter={[12, 12]}>
-                          <Col span={12}><Text type="secondary">Core Engine:</Text> <Text strong>PaperMC 1.20.4</Text></Col>
-                          <Col span={12}><Text type="secondary">Môi trường Java:</Text> <Text strong>Java 21 (OpenJDK)</Text></Col>
-                          <Col span={12}><Text type="secondary">Cổng mạng (Port):</Text> <Text strong>25565 (TCP/UDP)</Text></Col>
-                          <Col span={12}><Text type="secondary">Cổng RCON:</Text> <Text strong>25575</Text></Col>
-                          <Col span={12}><Text type="secondary">Uptime:</Text> <Text strong>4 ngày 12 giờ 35 phút</Text></Col>
-                          <Col span={12}><Text type="secondary">Thế giới chính:</Text> <Text strong>world (Overworld)</Text></Col>
-                          <Col span={12}><Text type="secondary">Chế độ kiểm duyệt:</Text> <Tag color="blue">Online Mode (Premium)</Tag></Col>
-                          <Col span={12}><Text type="secondary">Whitelist:</Text> <Tag color="default">Đã tắt</Tag></Col>
+                          <Col span={12}><Text type="secondary">Core Engine:</Text> <Text strong>{activeCore.name} {activeCore.version}</Text></Col>
+                          <Col span={12}><Text type="secondary">Môi trường Java:</Text> <Text strong>{javaVersion}</Text></Col>
+                          <Col span={12}><Text type="secondary">Cổng mạng (Port):</Text> <Text strong>{serverProps['server-port'] || 25565} (TCP/UDP)</Text></Col>
+                          <Col span={12}><Text type="secondary">Cổng RCON:</Text> <Text strong>{serverProps['rcon.port'] || 25575}</Text></Col>
+                          <Col span={12}><Text type="secondary">Uptime:</Text> <Text strong>{uptimeStr}</Text></Col>
+                          <Col span={12}><Text type="secondary">Thế giới chính:</Text> <Text strong>{serverProps['level-name'] || 'world'} (Overworld)</Text></Col>
+                          <Col span={12}><Text type="secondary">Chế độ kiểm duyệt:</Text> <Tag color={serverProps['online-mode'] ? 'blue' : 'orange'}>{serverProps['online-mode'] ? 'Online Mode (Premium)' : 'Offline Mode (Cracked)'}</Tag></Col>
+                          <Col span={12}><Text type="secondary">Whitelist:</Text> <Tag color={serverProps['white-list'] ? 'green' : 'default'}>{serverProps['white-list'] ? 'Đã bật' : 'Đã tắt'}</Tag></Col>
                         </Row>
 
                         <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid #f0f0f0' }}>
                           <Text type="secondary" style={{ fontSize: 12 }}>Tham số khởi chạy Java (JVM Arguments):</Text>
                           <div style={{ background: '#272822', color: '#f8f8f2', padding: '8px 12px', borderRadius: 4, fontFamily: 'monospace', fontSize: 12, marginTop: 4 }}>
-                            java -Xmx8192M -Xms2048M -XX:+UseG1GC -jar paper-1.20.4.jar nogui
+                            {jvmArgs}
                           </div>
                         </div>
                       </Card>
@@ -2634,7 +3253,7 @@ const MinecraftPanel: React.FC = () => {
                     <Col xs={24} md={10}>
                       <Card title={<Space><SafetyCertificateOutlined />Xem trước Tiêu đề máy chủ (MOTD)</Space>} size="small" style={{ borderRadius: 6 }}>
                         <div style={{ background: '#111', padding: 12, borderRadius: 6, color: '#fff', fontFamily: 'monospace', fontSize: 13, border: '1px solid #333' }}>
-                          <div style={{ color: '#55FF55', fontWeight: 'bold' }}>★ SurvivalSMP Server ★ [1.20.4]</div>
+                          <div style={{ color: '#55FF55', fontWeight: 'bold' }}>{serverProps['motd'] || '★ SurvivalSMP Server ★ [1.20.4]'}</div>
                           <div style={{ color: '#FFFF55', marginTop: 4 }}>Chào mừng bạn đến với Server Minecraft Minepanel!</div>
                         </div>
                         <Alert message="Có thể chỉnh sửa tiêu đề MOTD và mã màu Minecraft tại tab Cấu hình." type="info" showIcon style={{ marginTop: 12 }} />
@@ -2647,7 +3266,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'software',
               label: 'Phần mềm',
-              children: (() => {
+              children: activeTab !== 'software' ? null : (() => {
                 const activeCoreItem = softwareCoresList.find(s => 
                   activeCore.name.toLowerCase().includes(s.id) || 
                   s.id.toLowerCase().includes(activeCore.name.toLowerCase()) ||
@@ -2769,7 +3388,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'console',
               label: 'Dòng lệnh',
-              children: (
+              children: activeTab !== 'console' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   <Card size="small" style={{ background: '#1e1e1e', borderColor: '#333', borderRadius: 8, overflow: 'hidden' }} bodyStyle={{ padding: 0 }}>
                     {/* Log Terminal Window */}
@@ -2817,7 +3436,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'config',
               label: 'Cấu hình',
-              children: (
+              children: activeTab !== 'config' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   {/* Action Bar & Search Header */}
                   <div style={{ marginBottom: 16 }}>
@@ -2845,10 +3464,7 @@ const MinecraftPanel: React.FC = () => {
                           </Button>
                           <Button
                             icon={<UndoOutlined />}
-                            onClick={() => {
-                              setServerProps(defaultServerProps);
-                              message.info('Đã khôi phục tất cả thông số về mặc định!');
-                            }}
+                            onClick={handleResetProps}
                           >
                             Khôi phục mặc định
                           </Button>
@@ -3522,7 +4138,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'players',
               label: 'Quản lý Người chơi',
-              children: (
+              children: activeTab !== 'players' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                     <Input
@@ -3534,8 +4150,8 @@ const MinecraftPanel: React.FC = () => {
                       allowClear
                     />
                     <Space>
-                      <Button icon={<PlusOutlined />} onClick={() => message.info('Mở modal thêm Whitelist')}>Thêm Whitelist</Button>
-                      <Button danger icon={<PlusOutlined />} onClick={() => message.info('Mở modal Ban người chơi')}>Ban Người chơi</Button>
+                      <Button icon={<PlusOutlined />} onClick={openWhitelistModal}>Thêm Whitelist</Button>
+                      <Button danger icon={<PlusOutlined />} onClick={openBanModal}>Ban Người chơi</Button>
                     </Space>
                   </div>
 
@@ -3629,7 +4245,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'plugins',
               label: 'Cửa hàng Plugin',
-              children: (
+              children: activeTab !== 'plugins' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   {/* Top Bar Navigation Sub-tabs */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
@@ -3639,20 +4255,22 @@ const MinecraftPanel: React.FC = () => {
                         onClick={() => setStoreSubTab('store')}
                         style={storeSubTab === 'store' ? { backgroundColor: '#009688', borderColor: '#009688' } : {}}
                       >
-                        Cửa hàng Marketplace ({marketplacePlugins.length})
+                        Cửa hàng Marketplace
                       </Button>
                       <Button
                         type={storeSubTab === 'installed' ? 'primary' : 'default'}
                         onClick={() => setStoreSubTab('installed')}
                         style={storeSubTab === 'installed' ? { backgroundColor: '#009688', borderColor: '#009688' } : {}}
                       >
-                        Plugin & Mod đã cài đặt ({plugins.length})
+                        Đã cài đặt
                       </Button>
                     </Space>
 
-                    <Button type="primary" icon={<CloudUploadOutlined />} style={{ backgroundColor: '#009688', borderColor: '#009688' }}>
-                      Tải lên Plugin (.jar)
-                    </Button>
+                    <Upload beforeUpload={handleUploadPluginJar} showUploadList={false}>
+                      <Button type="primary" icon={<CloudUploadOutlined />} style={{ backgroundColor: '#009688', borderColor: '#009688' }}>
+                        Tải lên Plugin (.jar)
+                      </Button>
+                    </Upload>
                   </div>
 
                   {storeSubTab === 'store' ? (
@@ -3680,7 +4298,8 @@ const MinecraftPanel: React.FC = () => {
                                 { label: 'Admin & Bảo mật', value: 'admin' },
                                 { label: 'Thế giới & Xây dựng', value: 'world' },
                                 { label: 'Tối ưu & Hiệu năng', value: 'performance' },
-                                { label: 'Lối chơi & Tính năng', value: 'gameplay' }
+                                { label: 'Lối chơi & Tính năng', value: 'gameplay' },
+                                { label: 'Giao diện & Trang trí', value: 'cosmetics' }
                               ]}
                             />
                           </Col>
@@ -3703,16 +4322,7 @@ const MinecraftPanel: React.FC = () => {
 
                       {/* Plugins Marketplace Grid */}
                       <Row gutter={[16, 16]}>
-                        {marketplacePlugins
-                          .filter(item => {
-                            const matchSearch = item.name.toLowerCase().includes(storeSearch.toLowerCase()) ||
-                              item.desc.toLowerCase().includes(storeSearch.toLowerCase()) ||
-                              item.author.toLowerCase().includes(storeSearch.toLowerCase());
-                            const matchCategory = storeCategory === 'all' || item.category === storeCategory;
-                            const matchPlatform = storePlatform === 'all' || item.platform === storePlatform;
-                            return matchSearch && matchCategory && matchPlatform;
-                          })
-                          .map(item => (
+                        {visibleMarketplacePlugins.map(item => (
                             <Col xs={24} sm={12} lg={8} key={item.id}>
                               <Card
                                 hoverable
@@ -3720,19 +4330,45 @@ const MinecraftPanel: React.FC = () => {
                                 style={{
                                   borderRadius: 8,
                                   height: '100%',
+                                  margin: 0,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  borderColor: item.installed ? '#b7eb8f' : '#e8e8e8'
+                                }}
+                                bodyStyle={{
                                   display: 'flex',
                                   flexDirection: 'column',
                                   justifyContent: 'space-between',
-                                  borderColor: item.installed ? '#b7eb8f' : '#e8e8e8'
+                                  flex: 1,
+                                  padding: 14
                                 }}
                               >
                                 <div>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
-                                    <Space align="center">
-                                      {item.icon}
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
+                                    <Space align="center" size={10}>
+                                      <img
+                                        src={item.imageUrl || resolvePluginImageUrl(item.id || item.name)}
+                                        alt={item.name}
+                                        loading="lazy"
+                                        decoding="async"
+                                        style={{
+                                          width: 40,
+                                          height: 40,
+                                          borderRadius: 8,
+                                          objectFit: 'cover',
+                                          background: '#f5f5f5',
+                                          flexShrink: 0
+                                        }}
+                                        onError={(e) => {
+                                          const target = e.currentTarget;
+                                          if (target.src !== DEFAULT_PLUGIN_IMAGE_URL) {
+                                            target.src = DEFAULT_PLUGIN_IMAGE_URL;
+                                          }
+                                        }}
+                                      />
                                       <div>
-                                        <Text strong style={{ fontSize: 15 }}>{item.name}</Text>
-                                        <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                                        <Text strong style={{ fontSize: 15, display: 'block', lineHeight: 1.25 }}>{item.name}</Text>
+                                        <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
                                           <Tag color={item.platform === 'SpigotMC' ? 'orange' : item.platform === 'Modrinth' ? 'green' : 'purple'} style={{ fontSize: 10, margin: 0 }}>
                                             {item.platform}
                                           </Tag>
@@ -3740,7 +4376,9 @@ const MinecraftPanel: React.FC = () => {
                                         </div>
                                       </div>
                                     </Space>
-                                    <Text type="secondary" style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11 }}><StarFilled style={{ color: '#fadb14', marginRight: 4 }} />{item.rating}</Text>
+                                    <Text type="secondary" style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, flexShrink: 0 }}>
+                                      <StarFilled style={{ color: '#fadb14', marginRight: 4 }} />{item.rating}
+                                    </Text>
                                   </div>
 
                                   <Paragraph type="secondary" style={{ fontSize: 12, minHeight: 36, marginBottom: 12, lineHeight: '1.5' }}>
@@ -3748,11 +4386,11 @@ const MinecraftPanel: React.FC = () => {
                                   </Paragraph>
                                 </div>
 
-                                <div style={{ paddingTop: 8, borderTop: '1px solid #f0f0f0' }}>
-                                  <Row justify="space-between" align="middle" style={{ marginBottom: 8, width: '100%' }}>
-                                    <Col><Text type="secondary" style={{ fontSize: 11 }}>Tác giả: <Text strong>{item.author}</Text></Text></Col>
-                                    <Col style={{ textAlign: 'right' }}><Text type="secondary" style={{ fontSize: 11 }}><DownloadOutlined style={{ marginRight: 4 }} />{item.downloads}</Text></Col>
-                                  </Row>
+                                <div style={{ marginTop: 'auto', width: '100%' }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, width: '100%' }}>
+                                    <Text type="secondary" style={{ fontSize: 11 }}>Tác giả: <Text strong>{item.author}</Text></Text>
+                                    <Text type="secondary" style={{ fontSize: 11 }}><DownloadOutlined style={{ marginRight: 4 }} />{item.downloads}</Text>
+                                  </div>
 
                                   {item.installed ? (
                                     <Button disabled block icon={<CheckCircleOutlined style={{ color: '#52c41a' }} />} style={{ borderRadius: 6 }}>
@@ -3774,6 +4412,20 @@ const MinecraftPanel: React.FC = () => {
                             </Col>
                           ))}
                       </Row>
+
+                      {visibleStoreCount < filteredMarketplacePlugins.length && (
+                        <div
+                          ref={storeSentinelRef}
+                          style={{
+                            textAlign: 'center',
+                            padding: '16px 0 8px',
+                            color: '#8c8c8c',
+                            fontSize: 13
+                          }}
+                        >
+                          Đang tải thêm plugin khi cuộn xuống...
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div>
@@ -3808,12 +4460,43 @@ const MinecraftPanel: React.FC = () => {
                       {/* Installed Plugins KTable */}
                       <KTable
                         viewKeyPrefix="installed-plugins"
-                        dataSource={plugins.filter(p => !pluginSearch || p.name.toLowerCase().includes(pluginSearch.toLowerCase()) || p.author.toLowerCase().includes(pluginSearch.toLowerCase()))}
+                        rowKey="key"
+                        dataSource={filteredInstalledPlugins}
                         pagination={false}
                         size="middle"
                         rowSelection={{ selectedRowKeys: selectedPluginRowKeys, onChange: setSelectedPluginRowKeys }}
                         columns={[
-                          { title: 'Tên Plugin', dataIndex: 'name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (t) => <Text strong>{t}</Text> },
+                          {
+                            title: 'Tên Plugin',
+                            dataIndex: 'name',
+                            key: 'name',
+                            sorter: (a, b) => a.name.localeCompare(b.name),
+                            render: (t, record) => (
+                              <Space align="center" size={10}>
+                                <img
+                                  src={record.imageUrl || resolvePluginImageUrl(record.name || record.key)}
+                                  alt={t}
+                                  loading="lazy"
+                                  decoding="async"
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    borderRadius: 6,
+                                    objectFit: 'cover',
+                                    background: '#f5f5f5',
+                                    flexShrink: 0
+                                  }}
+                                  onError={(e) => {
+                                    const target = e.currentTarget;
+                                    if (target.src !== DEFAULT_PLUGIN_IMAGE_URL) {
+                                      target.src = DEFAULT_PLUGIN_IMAGE_URL;
+                                    }
+                                  }}
+                                />
+                                <Text strong>{t}</Text>
+                              </Space>
+                            )
+                          },
                           { title: 'Phiên bản', dataIndex: 'version', key: 'version' },
                           { title: 'Tác giả', dataIndex: 'author', key: 'author' },
                           { title: 'Kích thước', dataIndex: 'size', key: 'size', sorter: (a, b) => parseFloat(a.size) - parseFloat(b.size) || 0 },
@@ -3824,9 +4507,14 @@ const MinecraftPanel: React.FC = () => {
                             render: (st, record) => (
                               <Switch
                                 checked={st}
-                                onChange={(chk) => {
-                                  setPlugins(prev => prev.map(p => p.key === record.key ? { ...p, status: chk } : p));
-                                  message.success(`Đã ${chk ? 'bật' : 'tắt'} plugin ${record.name}`);
+                                onChange={async (chk) => {
+                                  try {
+                                    const res = await minecraftApi.togglePlugin(record.key, chk);
+                                    if (Array.isArray(res.data)) syncPluginsState(res.data);
+                                    message.success(`Đã ${chk ? 'bật' : 'tắt'} plugin ${record.name}`);
+                                  } catch (err: any) {
+                                    message.error(err?.response?.data?.message || 'Không thể đổi trạng thái plugin');
+                                  }
                                 }}
                               />
                             )
@@ -3837,12 +4525,16 @@ const MinecraftPanel: React.FC = () => {
                             render: (_, record) => (
                               <Space>
                                 <Tooltip title="Chỉnh sửa cấu hình">
-                                  <Button size="small" icon={<SettingOutlined />} onClick={() => message.info(`Mở cấu hình tệp ${record.name}`)} />
+                                  <Button size="small" icon={<SettingOutlined />} onClick={() => handleOpenPluginConfig(record)} />
                                 </Tooltip>
-                                <Popconfirm title={`Gỡ cài đặt plugin ${record.name}?`} onConfirm={() => {
-                                  setPlugins(prev => prev.filter(p => p.key !== record.key));
-                                  setMarketplacePlugins(prev => prev.map(p => p.name === record.name ? { ...p, installed: false } : p));
-                                  message.success(`Đã gỡ cài đặt plugin ${record.name}`);
+                                <Popconfirm title={`Gỡ cài đặt plugin ${record.name}?`} onConfirm={async () => {
+                                  try {
+                                    const res = await minecraftApi.uninstallPlugin(record.key);
+                                    if (Array.isArray(res.data)) syncPluginsState(res.data);
+                                    message.success(`Đã gỡ cài đặt plugin ${record.name}`);
+                                  } catch (err: any) {
+                                    message.error(err?.response?.data?.message || 'Không thể gỡ cài đặt plugin');
+                                  }
                                 }}>
                                   <Button size="small" danger icon={<DeleteOutlined />} />
                                 </Popconfirm>
@@ -3859,7 +4551,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'backups',
               label: 'Sao lưu',
-              children: (
+              children: activeTab !== 'backups' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   <Alert message="Sao lưu dữ liệu định kỳ giúp bảo vệ thế giới của bạn khỏi các sự cố hư hỏng hoặc mất dữ liệu." type="info" showIcon style={{ marginBottom: 16 }} />
 
@@ -3876,7 +4568,9 @@ const MinecraftPanel: React.FC = () => {
                       <Button type="primary" icon={<PlusOutlined />} onClick={handleCreateBackup} style={{ backgroundColor: '#009688' }}>
                         Tạo bản sao lưu mới
                       </Button>
-                      <Button danger icon={<DeleteOutlined />} onClick={() => message.info('Mở modal dọn rác sao lưu')}>Dọn rác</Button>
+                      <Popconfirm title="Xóa các bản sao lưu cũ và chỉ giữ lại 2 bản mới nhất?" onConfirm={handleCleanupBackups} okText="Dọn ngay" cancelText="Hủy">
+                        <Button danger icon={<DeleteOutlined />}>Dọn rác</Button>
+                      </Popconfirm>
                     </Space>
                   </div>
 
@@ -3952,11 +4646,11 @@ const MinecraftPanel: React.FC = () => {
                         key: 'action',
                         render: (_, record) => (
                           <Space>
-                            <Popconfirm title="Khôi phục máy chủ về điểm sao lưu này?" onConfirm={() => message.success(`Đã khôi phục dữ liệu từ bản sao lưu ${record.filename}`)}>
+                            <Popconfirm title="Khôi phục máy chủ về điểm sao lưu này?" onConfirm={() => handleRestoreBackup(record.filename)}>
                               <Button size="small" icon={<UndoOutlined />}>Khôi phục</Button>
                             </Popconfirm>
-                            <Button size="small" icon={<DownloadOutlined />} onClick={() => message.info(`Đang tải xuống ${record.filename}...`)} />
-                            <Popconfirm title="Xóa bản sao lưu này?" onConfirm={() => setBackups(prev => prev.filter(b => b.key !== record.key))}>
+                            <Button size="small" icon={<DownloadOutlined />} onClick={() => minecraftApi.downloadBackupBlob(record.filename)} />
+                            <Popconfirm title="Xóa bản sao lưu này?" onConfirm={() => handleDeleteSingleBackup(record.filename)}>
                               <Button size="small" danger icon={<DeleteOutlined />} />
                             </Popconfirm>
                           </Space>
@@ -3970,7 +4664,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'files',
               label: 'Thư mục',
-              children: (
+              children: activeTab !== 'files' ? null : (
                 <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
                   <FilesPage />
                 </div>
@@ -3985,10 +4679,7 @@ const MinecraftPanel: React.FC = () => {
         open={!!editingFile}
         onCancel={() => setEditingFile(null)}
         width={750}
-        onOk={() => {
-          message.success(`Đã lưu tệp ${editingFile?.name} thành công!`);
-          setEditingFile(null);
-        }}
+        onOk={handleSavePluginConfigModal}
         okText="Lưu tệp"
         cancelText="Hủy bỏ"
       >
@@ -4116,9 +4807,95 @@ const MinecraftPanel: React.FC = () => {
       >
         <Input.TextArea
           rows={16}
-          value={generateRawProperties()}
+          value={rawConfigModal ? generateRawProperties() : ''}
           readOnly
           style={{ fontFamily: 'Consolas, Monaco, monospace', fontSize: 13, background: '#1e1e1e', color: '#4ec9b0', borderRadius: 6, height: 380, minHeight: 380 }}
+        />
+      </Modal>
+      {/* Whitelist Management Modal */}
+      <Modal
+        title="Quản lý Danh sách trắng (Whitelist)"
+        open={whitelistModalOpen}
+        onCancel={() => setWhitelistModalOpen(false)}
+        footer={[
+          <Button key="close" onClick={() => setWhitelistModalOpen(false)}>Đóng</Button>
+        ]}
+        width={520}
+      >
+        <div style={{ display: 'flex', gap: 8, marginBottom: 16, marginTop: 8 }}>
+          <Input
+            placeholder="Nhập tên người chơi Minecraft..."
+            value={newWhitelistName}
+            onChange={e => setNewWhitelistName(e.target.value)}
+            onPressEnter={handleAddWhitelistPlayer}
+          />
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleAddWhitelistPlayer} style={{ backgroundColor: '#009688', borderColor: '#009688' }}>
+            Thêm
+          </Button>
+        </div>
+        <Table
+          size="small"
+          rowKey="name"
+          pagination={false}
+          dataSource={whitelistItems}
+          columns={[
+            { title: 'Tên người chơi', dataIndex: 'name', key: 'name', render: (v: string) => <Text strong>{v}</Text> },
+            { title: 'UUID', dataIndex: 'uuid', key: 'uuid', render: (v: string) => <Text type="secondary" style={{ fontSize: 11 }}>{v}</Text> },
+            {
+              title: 'Hành động',
+              key: 'act',
+              render: (_: any, r: { name: string }) => (
+                <Button size="small" danger onClick={() => handleRemoveWhitelistPlayer(r.name)}>Xóa</Button>
+              )
+            }
+          ]}
+        />
+      </Modal>
+
+      {/* Ban Management Modal */}
+      <Modal
+        title="Quản lý Danh sách Cấm (Banned Players)"
+        open={banModalOpen}
+        onCancel={() => setBanModalOpen(false)}
+        footer={[
+          <Button key="close" onClick={() => setBanModalOpen(false)}>Đóng</Button>
+        ]}
+        width={560}
+      >
+        <div style={{ display: 'flex', gap: 8, marginBottom: 16, marginTop: 8 }}>
+          <Input
+            placeholder="Tên người chơi cần Ban..."
+            value={newBanName}
+            onChange={e => setNewBanName(e.target.value)}
+            style={{ width: '40%' }}
+          />
+          <Input
+            placeholder="Lý do cấm (tùy chọn)..."
+            value={newBanReason}
+            onChange={e => setNewBanReason(e.target.value)}
+            onPressEnter={handleAddBanPlayer}
+            style={{ flex: 1 }}
+          />
+          <Button type="primary" danger icon={<StopOutlined />} onClick={handleAddBanPlayer}>
+            Ban
+          </Button>
+        </div>
+        <Table
+          size="small"
+          rowKey="name"
+          pagination={false}
+          dataSource={banItems}
+          columns={[
+            { title: 'Người chơi', dataIndex: 'name', key: 'name', render: (v: string) => <Text strong>{v}</Text> },
+            { title: 'Lý do', dataIndex: 'reason', key: 'reason' },
+            {
+              title: 'Hành động',
+              key: 'act',
+              render: (_: any, r: { name: string }) => (
+                <Button size="small" onClick={() => handlePardonPlayer(r.name)}>Gỡ Ban (Pardon)</Button>
+              )
+            }
+          ]}
         />
       </Modal>
     </div>

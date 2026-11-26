@@ -28,7 +28,7 @@ services:
     volumes:
       - minepanel_redis_data:/data
 
-  # ===== Backend (NestJS) =====
+  # ===== Backend (NestJS + OpenJDK 21 Minecraft Runtime) =====
   backend:
     build:
       context: ./api
@@ -41,18 +41,22 @@ services:
       redis:
         condition: service_started
     environment:
-      DB_HOST:     postgres
-      DB_PORT:     5432
-      DB_USERNAME: minepanel
-      DB_PASSWORD: minepanel123
-      DB_NAME:     minepanel
-      JWT_SECRET:  minepanel-super-secret-jwt-key-2026
-      JWT_EXPIRES_IN: 7d
-      PORT:        3001
+      DB_HOST:              postgres
+      DB_PORT:              5432
+      DB_USERNAME:          minepanel
+      DB_PASSWORD:          minepanel123
+      DB_NAME:              minepanel
+      JWT_SECRET:           minepanel-super-secret-jwt-key-2026
+      JWT_EXPIRES_IN:       7d
+      PORT:                 3001
+      MINECRAFT_SERVER_DIR: /app/data/minecraft-server
+    volumes:
+      - minepanel_minecraft_data:/app/data/minecraft-server
     ports:
       - "3002:3001"
+      - "25565:25565"
 
-  # ===== Frontend (Vite build) =====
+  # ===== Frontend (Vite build + Nginx) =====
   frontend:
     build:
       context: ./app
@@ -67,3 +71,4 @@ services:
 volumes:
   minepanel_postgres_data:
   minepanel_redis_data:
+  minepanel_minecraft_data:

@@ -744,28 +744,47 @@ textarea.ant-input {
 }
 
 /* Switch */
-.ant-switch {
+.ant-switch,
+.ant-modal .ant-switch,
+.kiyovn-main-content .ant-switch,
+.ant-drawer-root .ant-switch {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  min-width: 44px;
-  height: 22px;
-  line-height: 22px;
+  display: inline-flex !important;
+  align-items: center !important;
+  width: 44px;
+  min-width: 44px !important;
+  height: 22px !important;
+  line-height: 22px !important;
   vertical-align: middle;
   background: rgba(0, 0, 0, 0.25);
   border: 0;
-  border-radius: 100px;
+  border-radius: 100px !important;
   cursor: pointer;
   transition: all 0.2s;
   user-select: none;
-  padding: 0;
+  padding: 0 !important;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.ant-switch.ant-switch-small,
+.ant-modal .ant-switch.ant-switch-small,
+.kiyovn-main-content .ant-switch.ant-switch-small,
+.ant-drawer-root .ant-switch.ant-switch-small {
+  width: 34px;
+  min-width: 34px !important;
+  height: 18px !important;
+  line-height: 18px !important;
 }
 
 .ant-switch:focus {
   outline: none;
 }
 
-.ant-switch-checked {
+.ant-switch-checked,
+.ant-modal .ant-switch-checked,
+.kiyovn-main-content .ant-switch-checked,
+.ant-drawer-root .ant-switch-checked {
   background-color: var(--antd-primary);
 }
 
@@ -775,23 +794,29 @@ textarea.ant-input {
   left: 2px;
   width: 18px;
   height: 18px;
-  transition: all 0.2s;
+  background-color: #ffffff !important;
+  border-radius: 50% !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25) !important;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.ant-switch-small .ant-switch-handle,
+.ant-switch.ant-switch-small .ant-switch-handle {
+  width: 14px;
+  height: 14px;
 }
 
 .ant-switch-handle::before {
-  content: " ";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: #ffffff;
-  border-radius: 9px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+  display: none !important;
 }
 
 .ant-switch-checked .ant-switch-handle {
   left: calc(100% - 20px);
+}
+
+.ant-switch-small.ant-switch-checked .ant-switch-handle {
+  left: calc(100% - 16px);
 }
 
 .ant-switch-inner {
@@ -810,7 +835,7 @@ textarea.ant-input {
 /* Form Item */
 .ant-form-item {
   box-sizing: border-box;
-  margin: 0 0 10px 0;
+  margin: 0 0 16px 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -916,9 +941,10 @@ textarea.ant-input {
 }
 
 .ant-tabs-tab {
-  padding: 4px 8px;
+  padding: 6px 12px;
   cursor: pointer;
   font-size: 14px;
+  line-height: 22px;
   transition: color 0.1s ease;
 }
 
@@ -941,6 +967,336 @@ textarea.ant-input {
   pointer-events: none;
   z-index: 1;
   transition: all 0.3s cubic-bezier(0.645, 0.045, 0.355, 1);
+}
+
+/* Full-height header tabs for Database Manager (100% matched to /database) */
+.db-manager-tabs {
+  height: 100% !important;
+}
+.db-manager-tabs .ant-tabs-nav {
+  height: 100% !important;
+  margin-bottom: 0 !important;
+  padding-bottom: 0 !important;
+  border-bottom: none !important;
+}
+.db-manager-tabs .ant-tabs-nav-wrap,
+.db-manager-tabs .ant-tabs-nav-list {
+  height: 100% !important;
+}
+.db-manager-tabs .ant-tabs-tab {
+  height: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+  padding: 0 16px !important;
+  margin: 0 !important;
+  font-weight: 400 !important;
+}
+.db-manager-tabs .ant-tabs-tab-btn,
+.db-manager-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+  font-weight: 400 !important;
+}
+.db-manager-tabs .ant-tabs-ink-bar {
+  bottom: 0 !important;
+  height: 2px !important;
+}
+
+/* Database Manager Tree Items - 100% pure unbroken compact CSS hierarchy */
+.db-tree-list {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  position: relative !important;
+}
+
+/* Nested sub-lists: indented 16px so child vertical line (left: 6px) aligns with parent switcher center (16 + 6 = 22px) */
+.db-tree-list .db-tree-list {
+  margin-left: 16px !important;
+}
+
+.db-tree-node {
+  position: relative !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  list-style: none !important;
+}
+
+/* Vertical guide line on each node - spans full height from top to bottom */
+.db-tree-node::before {
+  content: '' !important;
+  position: absolute !important;
+  left: 6px !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 1px !important;
+  background-color: #cbd5e1 !important;
+  z-index: 1 !important;
+  pointer-events: none !important;
+}
+
+/* Root first item starts vertical line at midpoint (13px) so no stub pokes above top */
+.db-tree-root > .db-tree-node:first-child::before {
+  top: 13px !important;
+}
+
+/* Last node stops vertical line at node midpoint (13px) forming a crisp L-corner */
+.db-tree-node.is-last::before {
+  height: 13px !important;
+  bottom: auto !important;
+}
+
+/* Single root node has no vertical connector */
+.db-tree-root > .db-tree-node:first-child.is-last::before {
+  height: 0 !important;
+}
+
+/* Horizontal branch line from vertical guide (left: 6px) to row start (16px) */
+.db-tree-node::after {
+  content: '' !important;
+  position: absolute !important;
+  left: 6px !important;
+  top: 13px !important;
+  width: 10px !important;
+  height: 1px !important;
+  background-color: #cbd5e1 !important;
+  z-index: 1 !important;
+  pointer-events: none !important;
+}
+
+/* Stem line coming straight down from bottom of expanded switcher (center x=22px, y=19px..26px) to child list */
+.db-tree-node.expanded > .db-tree-stem {
+  position: absolute !important;
+  left: 22px !important;
+  top: 19px !important;
+  height: 7px !important;
+  width: 1px !important;
+  background-color: #cbd5e1 !important;
+  z-index: 1 !important;
+  pointer-events: none !important;
+  display: block !important;
+}
+
+/* Crisp phpMyAdmin-style switcher box */
+.db-switcher-box {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 13px !important;
+  height: 13px !important;
+  background-color: #ffffff !important;
+  border: 1px solid #94a3b8 !important;
+  border-radius: 2px !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+  font-family: monospace, sans-serif !important;
+  cursor: pointer !important;
+  flex-shrink: 0 !important;
+  z-index: 3 !important;
+  user-select: none !important;
+  box-sizing: border-box !important;
+}
+
+/* Tree row styling - 100% transparent so lines are never covered or obscured */
+.db-tree-row {
+  position: relative !important;
+  height: 26px !important;
+  display: flex !important;
+  align-items: center !important;
+  padding-left: 16px !important;
+  padding-right: 4px !important;
+  cursor: pointer !important;
+  user-select: none !important;
+  font-size: 12px !important;
+  gap: 4px !important;
+  background: transparent !important;
+  z-index: 2 !important;
+}
+
+.db-tree-row-leaf {
+  padding-left: 16px !important;
+}
+
+/* Data grid row hover & selection (neutral slate, never green) */
+.db-data-row {
+  background-color: transparent;
+  transition: background-color 0.12s ease;
+}
+
+.db-data-row:hover {
+  background-color: #f9fafb;
+}
+
+.db-data-row.selected {
+  background-color: #f1f5f9;
+}
+
+.db-data-row.selected:hover {
+  background-color: #e2e8f0;
+}
+
+/* Inline cell edit input: zero border shift, neutral dark gray inset ring, no green/teal focus highlight */
+.db-inline-edit-input,
+.db-inline-edit-input:hover,
+.db-inline-edit-input:focus,
+.db-inline-edit-input:focus-visible {
+  border: none !important;
+  outline: none !important;
+  box-shadow: inset 0 0 0 1px #4b5563 !important;
+  background-color: #ffffff !important;
+  font-weight: 400 !important;
+  color: #111827 !important;
+}
+
+/* Tree content pill: receives hover & selection highlight without overlapping guide lines */
+.db-tree-content {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  height: 22px !important;
+  padding: 0 6px !important;
+  border-radius: 4px !important;
+  transition: background-color 0.15s ease, color 0.15s ease !important;
+  min-width: 0 !important;
+  cursor: pointer !important;
+  box-sizing: border-box !important;
+}
+
+.db-tree-row:hover .db-tree-content {
+  background-color: #f1f5f9 !important;
+}
+
+.db-tree-content.selected {
+  background-color: rgba(0, 150, 136, 0.08) !important;
+  color: var(--antd-primary, #009688) !important;
+  font-weight: 400 !important;
+}
+
+.db-tree-content.selected span,
+.db-tree-content.selected .anticon {
+  color: var(--antd-primary, #009688) !important;
+  font-weight: 400 !important;
+}
+
+/* Vertical Left Tabs - Fixed menu width & stable dialog layout */
+.ant-tabs-left {
+  display: flex !important;
+  flex-direction: row !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.ant-tabs-left > .ant-tabs-nav {
+  width: 190px !important;
+  min-width: 190px !important;
+  max-width: 190px !important;
+  flex-shrink: 0 !important;
+  border-right: 1px solid #f0f0f0 !important;
+  border-bottom: none !important;
+  margin-right: 16px !important;
+  padding-right: 6px !important;
+  padding-bottom: 8px !important;
+  box-sizing: border-box !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: rgba(0, 0, 0, 0.25) transparent !important;
+}
+
+.ant-tabs-left > .ant-tabs-nav::-webkit-scrollbar {
+  width: 5px !important;
+  display: block !important;
+}
+
+.ant-tabs-left > .ant-tabs-nav::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+.ant-tabs-left > .ant-tabs-nav::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.2) !important;
+  border-radius: 4px !important;
+}
+
+.ant-tabs-left > .ant-tabs-nav::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.35) !important;
+}
+
+.ant-tabs-left .ant-tabs-nav-wrap {
+  width: 100% !important;
+  min-height: 0 !important;
+}
+
+.ant-tabs-left .ant-tabs-nav-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  width: 100% !important;
+  min-height: 0 !important;
+}
+
+.ant-tabs-left .ant-tabs-tab {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding: 6px 10px !important;
+  border-radius: 4px !important;
+  text-align: left !important;
+  transition: all 0.15s ease !important;
+}
+
+.ant-tabs-left .ant-tabs-tab-btn {
+  width: 100% !important;
+  text-align: left !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  display: block !important;
+  font-size: 13px !important;
+}
+
+.ant-tabs-left .ant-tabs-tab-active,
+.ant-tabs-left .ant-tabs-tab:hover {
+  background: transparent !important;
+}
+
+.ant-tabs-left .ant-tabs-content-holder {
+  flex: 1 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: rgba(0, 0, 0, 0.25) transparent !important;
+}
+
+.ant-tabs-left .ant-tabs-content-holder::-webkit-scrollbar {
+  width: 6px !important;
+  display: block !important;
+}
+
+.ant-tabs-left .ant-tabs-content-holder::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+.ant-tabs-left .ant-tabs-content-holder::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.2) !important;
+  border-radius: 4px !important;
+}
+
+.ant-tabs-left .ant-tabs-content-holder::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.35) !important;
+}
+
+.ant-tabs-left .ant-tabs-content {
+  flex: 1 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
 }
 
 /* Menu item link styling reset */
@@ -1513,7 +1869,7 @@ textarea.ant-input {
 @keyframes kModalEnter {
   from {
     opacity: 0;
-    transform: scale(0.18);
+    transform: scale(0.95);
   }
   to {
     opacity: 1;
@@ -1528,7 +1884,7 @@ textarea.ant-input {
   }
   to {
     opacity: 0;
-    transform: scale(0.18);
+    transform: scale(0.96);
   }
 }
 
@@ -1642,50 +1998,43 @@ textarea.ant-input {
 }
 
 .k-mask-enter {
-  animation: kMaskIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
-  will-change: opacity;
+  animation: kMaskIn 0.16s ease-out forwards !important;
 }
 
 .k-mask-exit {
-  animation: kMaskOut 0.22s cubic-bezier(0.7, 0, 0.84, 0) forwards !important;
-  will-change: opacity;
+  animation: kMaskOut 0.15s ease-in forwards !important;
+  pointer-events: none !important;
 }
 
 .k-modal-enter {
-  animation: kModalEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
-  will-change: transform, opacity;
+  animation: kModalEnter 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
 }
 
 .k-modal-exit {
-  animation: kModalExit 0.2s cubic-bezier(0.7, 0, 0.84, 0) forwards !important;
-  will-change: transform, opacity;
+  animation: kModalExit 0.15s ease-in forwards !important;
+  pointer-events: none !important;
 }
 
 .k-drawer-enter {
   animation: kDrawerEnterRight 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
-  will-change: transform, opacity;
 }
 
 .k-drawer-exit {
   animation: kDrawerExitRight 0.22s cubic-bezier(0.7, 0, 0.84, 0) forwards !important;
-  will-change: transform, opacity;
 }
 
 .k-pop-enter {
   animation: kPopEnter 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
-  will-change: transform, opacity;
 }
 
 .k-pop-exit {
   animation: kPopExit 0.14s cubic-bezier(0.7, 0, 0.84, 0) forwards !important;
   pointer-events: none !important;
-  will-change: transform, opacity;
 }
 
 .k-select-enter {
   animation: kSelectEnter 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
   transform-origin: top center;
-  will-change: transform, opacity;
 }
 
 .ant-select-dropdown-placement-topLeft.k-select-enter {
@@ -1696,7 +2045,6 @@ textarea.ant-input {
 .k-select-exit {
   animation: kSelectExit 0.12s cubic-bezier(0.7, 0, 0.84, 0) forwards !important;
   pointer-events: none !important;
-  will-change: transform, opacity;
 }
 
 .k-tooltip-enter {
@@ -1768,15 +2116,15 @@ textarea.ant-input {
 }
 
 /* ============================================================
-   Dialog / Modal Uniform 8px Spacing (No dividing lines)
+   Dialog / Modal Uniform 16px Spacing (No dividing lines)
    ============================================================ */
 .ant-modal-header {
-  padding: 8px 8px 0 8px !important;
+  padding: 16px 16px 0 16px !important;
   border-bottom: none !important;
 }
 
 .ant-modal-body {
-  padding: 8px !important;
+  padding: 16px !important;
   box-sizing: border-box !important;
 }
 
@@ -1784,14 +2132,18 @@ textarea.ant-input {
   margin-top: 0 !important;
 }
 
-.ant-modal-body .ant-form-item:last-child {
+.ant-modal-body .ant-form-item {
+  margin-bottom: 16px !important;
+}
+
+.ant-modal-body > .ant-form > .ant-form-item:last-child {
   margin-bottom: 0 !important;
 }
 
 .ant-modal-footer {
-  padding: 0 8px 8px 8px !important;
+  padding: 0 16px 16px 16px !important;
   border-top: none !important;
-  gap: 8px !important;
+  gap: 10px !important;
 }
 
 

@@ -55,6 +55,7 @@ import {
   MinusOutlined
 } from '@ant-design/icons';
 import { aiApi, projectsApi, databasesApi } from '../api/endpoints';
+import api from '../api/axios';
 import { useLanguage } from '../context/LanguageContext';
 
 const { Text, Title, Paragraph } = Typography;
@@ -135,7 +136,13 @@ const AICenter: React.FC = () => {
   const [thinkingStep, setThinkingStep] = useState(0);
   
   // Model & Thinking
-  const [selectedModel, setSelectedModel] = useState('Gemini 3.5 Flash (High)');
+  const [modelsList, setModelsList] = useState<Array<{ id: string; name: string; provider?: string; speed?: string; context?: string }>>([
+    { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro', provider: 'Google' },
+    { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash', provider: 'Google' },
+    { id: 'claude-3-5-sonnet', name: 'Claude 3.5 Sonnet', provider: 'Anthropic' },
+    { id: 'gpt-4o', name: 'GPT-4o', provider: 'OpenAI' },
+  ]);
+  const [selectedModel, setSelectedModel] = useState('Gemini 1.5 Pro');
   const [thinkingEnabled, setThinkingEnabled] = useState(true);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
 
@@ -151,18 +158,32 @@ const AICenter: React.FC = () => {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [convoSearch, setConvoSearch] = useState('');
 
+  // Config modal state
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [agentsList, setAgentsList] = useState<any[]>([]);
+  const [permissionsList, setPermissionsList] = useState<any[]>([]);
+  const [toolsList, setToolsList] = useState<any[]>([]);
+  const [workspacesList, setWorkspacesList] = useState<any[]>([]);
+  const [scanningWsId, setScanningWsId] = useState<string | null>(null);
+
   // Memory Modals
   const [memoryModalOpen, setMemoryModalOpen] = useState(false);
   const [memoryForm] = Form.useForm();
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const skipNextLoadRef = useRef(false);
 
   const loadConversations = async () => {
     try {
       const res = await aiApi.getConversations();
-      setConversations(res.data);
-      if (res.data.length > 0 && !activeConvoId) {
-        setActiveConvoId(res.data[0].id);
+      const list = (res.data || []).map((c: any) => ({
+        ...c,
+        createdAt: c.createdAt || c.created_at || new Date().toISOString(),
+        updatedAt: c.updatedAt || c.updated_at || new Date().toISOString(),
+      }));
+      setConversations(list);
+      if (list.length > 0 && !activeConvoId) {
+        setActiveConvoId(list[0].id);
       }
     } catch {
       message.error(t('ai.msgErrorLoadHistory'));
@@ -173,9 +194,14 @@ const AICenter: React.FC = () => {
     try {
       setLoading(true);
       const res = await aiApi.getMessages(convoId);
-      setMessages(res.data);
+      const list = (res.data || []).map((m: any) => ({
+        ...m,
+        thinkingProcess: m.thinkingProcess || m.thinking_process || undefined,
+        createdAt: m.createdAt || m.created_at || new Date().toISOString(),
+      }));
+      setMessages(list);
       // Auto select first file diff if available
-      const lastAssistantMsg = [...res.data].reverse().find(m => m.role === 'assistant');
+      const lastAssistantMsg = [...list].reverse().find(m => m.role === 'assistant');
       if (lastAssistantMsg && lastAssistantMsg.filesTouched && lastAssistantMsg.filesTouched.length > 0) {
         setSelectedFileDiff(lastAssistantMsg.filesTouched[0]);
       } else {
@@ -190,18 +216,59 @@ const AICenter: React.FC = () => {
 
   const loadContextData = async () => {
     try {
-      const [projRes, dbRes, taskRes, memoryRes] = await Promise.all([
+      const [projRes, dbRes, taskRes, memoryRes, logsRes, modelsRes, wsRes] = await Promise.all([
         projectsApi.getAll(),
         databasesApi.getAll(),
         aiApi.getTasks(),
-        aiApi.getMemories()
+        aiApi.getMemories(),
+        aiApi.getLogs(),
+        api.get('/ai/models'),
+        api.get('/ai/workspaces'),
       ]);
-      setProjectsList(projRes.data);
-      setDatabasesList(dbRes.data);
-      setTasksList(taskRes.data);
-      setMemories(memoryRes.data);
+      setProjectsList(Array.isArray(projRes.data) ? projRes.data : []);
+      setDatabasesList(Array.isArray(dbRes.data) ? dbRes.data : []);
+      setTasksList(Array.isArray(taskRes.data) ? taskRes.data : []);
+      setMemories(Array.isArray(memoryRes.data) ? memoryRes.data : []);
+      setAgentLogs(Array.isArray(logsRes.data) ? logsRes.data : []);
+      if (Array.isArray(modelsRes.data) && modelsRes.data.length > 0) {
+        setModelsList(modelsRes.data);
+        setSelectedModel(prev => modelsRes.data.some((m: any) => m.name === prev) ? prev : modelsRes.data[0].name);
+      }
+      if (Array.isArray(wsRes.data)) {
+        setWorkspacesList(wsRes.data);
+      }
     } catch (err) {
       console.error('Error fetching context data:', err);
+    }
+  };
+
+  const openConfigModal = async () => {
+    setConfigModalOpen(true);
+    try {
+      const [agentsRes, permsRes, toolsRes, wsRes] = await Promise.all([
+        api.get('/ai/agents'),
+        api.get('/ai/permissions'),
+        api.get('/ai/tools'),
+        api.get('/ai/workspaces'),
+      ]);
+      setAgentsList(Array.isArray(agentsRes.data) ? agentsRes.data : []);
+      setPermissionsList(Array.isArray(permsRes.data) ? permsRes.data : []);
+      setToolsList(Array.isArray(toolsRes.data) ? toolsRes.data : []);
+      setWorkspacesList(Array.isArray(wsRes.data) ? wsRes.data : []);
+    } catch {
+      message.error('Không thể tải cấu hình AI Agent');
+    }
+  };
+
+  const handleScanWorkspace = async (workspaceId: string) => {
+    setScanningWsId(workspaceId);
+    try {
+      const res = await api.post(`/ai/workspaces/${workspaceId}/scan`);
+      message.success(`Quét workspace hoàn tất (${res.data?.scannedFiles ?? 0} tệp)`);
+    } catch {
+      message.error('Quét workspace thất bại');
+    } finally {
+      setScanningWsId(null);
     }
   };
 
@@ -211,6 +278,10 @@ const AICenter: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (skipNextLoadRef.current) {
+      skipNextLoadRef.current = false;
+      return;
+    }
     if (activeConvoId) {
       loadMessages(activeConvoId);
     } else {
@@ -238,21 +309,27 @@ const AICenter: React.FC = () => {
   const handleCreateConvo = async () => {
     try {
       const res = await aiApi.createConversation(`${t('ai.titleConvoPrefix')} ${new Date().toLocaleDateString()}`);
-      setConversations([res.data, ...conversations]);
-      setActiveConvoId(res.data.id);
+      const convo: Conversation = {
+        ...res.data,
+        createdAt: res.data.createdAt || res.data.created_at || new Date().toISOString(),
+        updatedAt: res.data.updatedAt || res.data.updated_at || new Date().toISOString(),
+      };
+      setConversations(prev => [convo, ...prev]);
+      setActiveConvoId(convo.id);
       message.success(t('ai.msgSuccessCreateConvo'));
     } catch {
       message.error(t('ai.msgErrorCreateConvo'));
     }
   };
 
-  const handleDeleteConvo = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteConvo = async (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     try {
       await aiApi.deleteConversation(id);
-      setConversations(conversations.filter(c => c.id !== id));
+      const remaining = conversations.filter(c => c.id !== id);
+      setConversations(remaining);
       if (activeConvoId === id) {
-        setActiveConvoId(conversations[0]?.id !== id ? conversations[0]?.id : conversations[1]?.id || null);
+        setActiveConvoId(remaining[0]?.id || null);
       }
       message.success(t('ai.msgSuccessDeleteConvo'));
     } catch {
@@ -261,32 +338,51 @@ const AICenter: React.FC = () => {
   };
 
   const handleSendMessage = async () => {
-    if (!inputText.trim() || !activeConvoId) return;
-    const content = inputText;
+    const content = inputText.trim();
+    if (!content || sending) return;
+
     setInputText('');
     setSending(true);
 
-    // Mock initial message inside state to display typing flow
-    const tempUserMsg: Message = {
-      id: Math.random().toString(),
-      role: 'user',
-      content,
-      createdAt: new Date().toISOString()
-    };
-    setMessages(prev => [...prev, tempUserMsg]);
-
+    let convoId = activeConvoId;
     try {
-      const res = await aiApi.sendMessage(activeConvoId, content, thinkingEnabled);
-      // Replace or update state
-      setMessages(prev => [...prev.filter(m => m.id !== tempUserMsg.id), tempUserMsg, res.data]);
-      
-      // Select file diff if any
-      if (res.data.filesTouched && res.data.filesTouched.length > 0) {
-        setSelectedFileDiff(res.data.filesTouched[0]);
+      if (!convoId) {
+        const title = content.length > 48 ? `${content.slice(0, 48)}...` : content;
+        const created = await aiApi.createConversation(title);
+        const convo: Conversation = {
+          ...created.data,
+          createdAt: created.data.createdAt || created.data.created_at || new Date().toISOString(),
+          updatedAt: created.data.updatedAt || created.data.updated_at || new Date().toISOString(),
+        };
+        convoId = convo.id;
+        skipNextLoadRef.current = true;
+        setConversations(prev => [convo, ...prev]);
+        setActiveConvoId(convo.id);
+      }
+
+      const tempUserMsg: Message = {
+        id: `temp-${Date.now()}`,
+        role: 'user',
+        content,
+        createdAt: new Date().toISOString(),
+      };
+      setMessages(prev => [...prev, tempUserMsg]);
+
+      const res = await aiApi.sendMessage(convoId!, content, thinkingEnabled);
+      const incoming = res.data;
+      const normalizedIncoming: Message = {
+        ...incoming,
+        thinkingProcess: incoming.thinkingProcess || incoming.thinking_process || undefined,
+        createdAt: incoming.createdAt || incoming.created_at || new Date().toISOString(),
+      };
+      setMessages(prev => [...prev.filter(m => m.id !== tempUserMsg.id), tempUserMsg, normalizedIncoming]);
+
+      if (incoming.filesTouched && incoming.filesTouched.length > 0) {
+        setSelectedFileDiff(incoming.filesTouched[0]);
         setRightPanelTab('files');
       }
-      
-      loadContextData(); // Sync tables immediately
+
+      loadContextData();
     } catch {
       message.error(t('ai.msgErrorSend'));
     } finally {
@@ -297,17 +393,20 @@ const AICenter: React.FC = () => {
   const handleApprove = async (messageId: string, approvalId: string, status: 'approved' | 'rejected') => {
     message.loading({ content: t('ai.msgProcessingApproval'), key: 'ai_approval' });
     try {
-      const res = await aiApi.approveAction(messageId, approvalId, status);
-      // Update message in state
-      setMessages(prev => prev.map(m => (m.id === messageId ? res.data : m)));
-      
+      await aiApi.approveAction(messageId, approvalId, status);
+      setMessages(prev => prev.map(m => (
+        m.id === messageId
+          ? { ...m, approvals: (m.approvals || []).map(a => (a.id === approvalId ? { ...a, status } : a)) }
+          : m
+      )));
+
       if (status === 'approved') {
         message.success({ content: t('ai.msgSuccessApprove'), key: 'ai_approval', duration: 3 });
       } else {
         message.warning({ content: t('ai.msgDeniedAction'), key: 'ai_approval', duration: 3 });
       }
-      
-      loadContextData(); // Reload projects/databases
+
+      loadContextData();
     } catch {
       message.error({ content: t('ai.msgErrorApproval'), key: 'ai_approval' });
     }
@@ -366,25 +465,20 @@ const AICenter: React.FC = () => {
   };
 
   const modelMenu = (
-    <div style={{ background: '#ffffff', borderRadius: 8, border: '1px solid #e5e7eb', padding: '4px 0', minWidth: 200, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
+    <div style={{ background: '#ffffff', borderRadius: 8, border: '1px solid #e5e7eb', padding: '4px 0', minWidth: 220, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
       <div style={{ padding: '4px 12px 6px', color: '#6b7280', fontSize: 11, fontWeight: 600 }}>{t('ai.modelMenuLabel')}</div>
-      {[
-        'Gemini 3.5 Flash (High)',
-        'Gemini 3.5 Pro',
-        'Claude 3.5 Sonnet',
-        'OpenAI Operator (GPT-4o)'
-      ].map(m => (
+      {modelsList.map(m => (
         <div
-          key={m}
+          key={m.id}
           style={{ padding: '6px 12px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#111827', fontSize: 13 }}
           onClick={() => {
-            setSelectedModel(m);
+            setSelectedModel(m.name);
             setModelMenuOpen(false);
           }}
           className="light-hover"
         >
-          {m}
-          {selectedModel === m && <CheckOutlined style={{ color: '#009688' }} />}
+          <span>{m.name}</span>
+          {selectedModel === m.name && <CheckOutlined style={{ color: '#009688' }} />}
         </div>
       ))}
     </div>
@@ -454,14 +548,16 @@ const AICenter: React.FC = () => {
                       {c.title}
                     </Text>
                   </Space>
-                  <Popconfirm
-                    title={t('ai.confirmDeleteConvo')}
-                    okText={t('ai.btnYes')}
-                    cancelText={t('ai.btnNo')}
-                    onConfirm={(e: any) => handleDeleteConvo(c.id, e)}
-                  >
-                    <DeleteOutlined className="delete-icon" style={{ fontSize: 12, color: '#94a3b8', cursor: 'pointer' }} onClick={e => e.stopPropagation()} />
-                  </Popconfirm>
+                  <span onClick={e => e.stopPropagation()}>
+                    <Popconfirm
+                      title={t('ai.confirmDeleteConvo')}
+                      okText={t('ai.btnYes')}
+                      cancelText={t('ai.btnNo')}
+                      onConfirm={() => handleDeleteConvo(c.id)}
+                    >
+                      <DeleteOutlined className="delete-icon" style={{ fontSize: 12, color: '#94a3b8', cursor: 'pointer' }} />
+                    </Popconfirm>
+                  </span>
                 </div>
               )}
             />
@@ -475,8 +571,12 @@ const AICenter: React.FC = () => {
         </div>
 
         {/* Setting Footer */}
-        <div style={{ padding: 12, borderTop: '1px solid #e2e8f0', background: '#f1f5f9' }}>
-          <Space style={{ cursor: 'pointer' }} className="light-hover">
+        <div
+          onClick={openConfigModal}
+          style={{ padding: 12, borderTop: '1px solid #e2e8f0', background: '#f1f5f9', cursor: 'pointer' }}
+          className="light-hover"
+        >
+          <Space>
             <SettingOutlined style={{ color: '#475569' }} />
             <Text style={{ fontSize: 13, color: '#334155', fontWeight: 500 }}>{t('ai.titleConfig')}</Text>
           </Space>
@@ -891,11 +991,11 @@ const AICenter: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}>
+              <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, marginBottom: 16 }}>
                 <Text strong style={{ fontSize: 12, color: '#64748b' }}>{t('ai.agentScopeInfo')}</Text>
                 <Row gutter={[8, 8]} style={{ marginTop: 8 }}>
                   <Col span={12}><Text style={{ fontSize: 11, color: '#64748b' }}>{t('ai.dirPathLabel')}</Text></Col>
-                  <Col span={12}><Text style={{ fontSize: 11, color: '#334155', fontFamily: 'monospace' }}>/d/DATA/source/Kpanel</Text></Col>
+                  <Col span={12}><Text style={{ fontSize: 11, color: '#334155', fontFamily: 'monospace' }}>{workspacesList[0]?.path || '/var/www'}</Text></Col>
                   
                   <Col span={12}><Text style={{ fontSize: 11, color: '#64748b' }}>{t('ai.sshCmdLabel')}</Text></Col>
                   <Col span={12}><Tag color="cyan" style={{ fontSize: 10, margin: 0 }}>{t('ai.envSafeTag')}</Tag></Col>
@@ -903,6 +1003,35 @@ const AICenter: React.FC = () => {
                   <Col span={12}><Text style={{ fontSize: 11, color: '#64748b' }}>{t('ai.approvalLevelLabel')}</Text></Col>
                   <Col span={12}><Tag color="warning" style={{ fontSize: 10, margin: 0 }}>{t('ai.alwaysAskTag')}</Tag></Col>
                 </Row>
+              </div>
+
+              <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <Text strong style={{ fontSize: 12, color: '#64748b' }}>AI Memories ({memories.length})</Text>
+                  <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => { memoryForm.resetFields(); memoryForm.setFieldsValue({ category: 'server' }); setMemoryModalOpen(true); }}>
+                    Thêm
+                  </Button>
+                </div>
+                {memories.length === 0 ? (
+                  <div style={{ fontSize: 12, color: '#94a3b8', textAlign: 'center', padding: '8px 0' }}>Chưa có ghi nhớ nào</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {memories.map(mem => (
+                      <div key={mem.id} style={{ padding: '8px 10px', borderRadius: 6, border: '1px solid #f1f5f9', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                            <Tag color="cyan" style={{ fontSize: 10, margin: 0 }}>{mem.category}</Tag>
+                            <Text strong style={{ fontSize: 12, color: '#1e293b' }}>{mem.title}</Text>
+                          </div>
+                          <Text style={{ fontSize: 11.5, color: '#64748b' }}>{mem.details}</Text>
+                        </div>
+                        <Popconfirm title="Xóa ghi nhớ này?" okText={t('ai.btnYes')} cancelText={t('ai.btnNo')} onConfirm={() => handleDeleteMemory(mem.id)}>
+                          <DeleteOutlined className="memory-delete-icon" style={{ fontSize: 12, color: '#94a3b8', cursor: 'pointer' }} />
+                        </Popconfirm>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -981,11 +1110,11 @@ const AICenter: React.FC = () => {
                       </Tag>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#64748b' }}>
-                      <span>Agent: {task.agent}</span>
-                      <span>Tiến độ: {task.progress}%</span>
+                      <span>Agent: {task.agent || 'Kiyo Devops AI'}</span>
+                      <span>Tiến độ: {task.progress ?? (task.status === 'completed' ? 100 : task.status === 'running' ? 50 : 0)}%</span>
                     </div>
                     <div style={{ width: '100%', height: 4, background: '#f1f5f9', borderRadius: 2, marginTop: 8, overflow: 'hidden' }}>
-                      <div style={{ width: `${task.progress}%`, height: '100%', background: task.status === 'completed' ? '#10b981' : '#3b82f6', transition: 'width 0.3s' }}></div>
+                      <div style={{ width: `${task.progress ?? (task.status === 'completed' ? 100 : task.status === 'running' ? 50 : 0)}%`, height: '100%', background: task.status === 'completed' ? '#10b981' : '#3b82f6', transition: 'width 0.3s' }}></div>
                     </div>
                   </div>
                 )}
@@ -1003,13 +1132,18 @@ const AICenter: React.FC = () => {
                 {t('ai.titleActivityLogs')}
               </Title>
               
-              {/* Load logs from conversations */}
               {(() => {
                 const assistants = messages.filter(m => m.role === 'assistant' && m.subAgentLogs && m.subAgentLogs.length > 0);
-                if (assistants.length === 0) {
+                const msgLogs = assistants.flatMap(m => m.subAgentLogs || []);
+                const backendLogs = agentLogs.map((l: any) => ({
+                  agent: l.agent || 'Kiyo Devops AI',
+                  timestamp: l.timestamp || '',
+                  message: l.action || l.message || '',
+                }));
+                const logs = [...msgLogs, ...backendLogs];
+                if (logs.length === 0) {
                   return <div style={{ color: '#94a3b8', fontSize: 13, textAlign: 'center', marginTop: 24 }}>{t('ai.noActivityLogs')}</div>;
                 }
-                const logs = assistants.flatMap(m => m.subAgentLogs || []);
 
                 return (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1030,6 +1164,102 @@ const AICenter: React.FC = () => {
 
         </div>
       </div>
+
+      {/* Add Memory Modal */}
+      <Modal
+        title="Thêm AI Memory"
+        open={memoryModalOpen}
+        onCancel={() => setMemoryModalOpen(false)}
+        onOk={() => memoryForm.validateFields().then(handleCreateMemory).catch(() => {})}
+        okText="Lưu"
+        cancelText={t('common.cancel')}
+      >
+        <Form form={memoryForm} layout="vertical" initialValues={{ category: 'server' }}>
+          <Form.Item name="category" label="Danh mục" rules={[{ required: true }]}>
+            <Select options={[
+              { label: 'Server', value: 'server' },
+              { label: 'Project', value: 'project' },
+              { label: 'Database', value: 'database' },
+              { label: 'Security', value: 'security' },
+              { label: 'General', value: 'general' },
+            ]} />
+          </Form.Item>
+          <Form.Item name="title" label="Tiêu đề" rules={[{ required: true, message: 'Vui lòng nhập tiêu đề' }]}>
+            <Input placeholder="VD: Quy tắc deploy production" />
+          </Form.Item>
+          <Form.Item name="details" label="Chi tiết" rules={[{ required: true, message: 'Vui lòng nhập nội dung' }]}>
+            <Input.TextArea rows={3} placeholder="Mô tả chi tiết để AI ghi nhớ..." />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* AI Agent Config Modal */}
+      <Modal
+        title={t('ai.titleConfig')}
+        open={configModalOpen}
+        onCancel={() => setConfigModalOpen(false)}
+        width={680}
+        footer={[<Button key="close" onClick={() => setConfigModalOpen(false)}>{t('common.close')}</Button>]}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div>
+            <Text strong style={{ fontSize: 13 }}>Agents ({agentsList.length})</Text>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+              {agentsList.map((a: any) => (
+                <div key={a.id} style={{ padding: '8px 12px', border: '1px solid #e2e8f0', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <Text strong style={{ fontSize: 13 }}>{a.name}</Text>
+                    <div style={{ fontSize: 11.5, color: '#64748b' }}>{a.role}</div>
+                  </div>
+                  <Space>
+                    <Tag color="blue">{a.model}</Tag>
+                    <Tag color={a.status === 'running' ? 'green' : 'default'}>{a.status}</Tag>
+                  </Space>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <Text strong style={{ fontSize: 13 }}>Permissions ({permissionsList.length})</Text>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {permissionsList.map((p: any) => (
+                <Tag key={p.id} color={p.granted ? 'green' : 'red'}>
+                  {p.granted ? <UnlockOutlined /> : <LockOutlined />} {p.name}
+                </Tag>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <Text strong style={{ fontSize: 13 }}>Tools ({toolsList.length})</Text>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {toolsList.map((tool: any) => (
+                <Tag key={tool.name} color={tool.requiresApproval ? 'orange' : 'cyan'}>
+                  {tool.name}
+                </Tag>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <Text strong style={{ fontSize: 13 }}>Workspaces ({workspacesList.length})</Text>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+              {workspacesList.map((ws: any) => (
+                <div key={ws.id} style={{ padding: '8px 12px', border: '1px solid #e2e8f0', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <Text strong style={{ fontSize: 12.5 }}>{ws.name}</Text>
+                    <div style={{ fontSize: 11, color: '#64748b', fontFamily: 'monospace' }}>{ws.path} ({ws.filesCount} files)</div>
+                  </div>
+                  <Button size="small" loading={scanningWsId === ws.id} onClick={() => handleScanWorkspace(ws.id)}>
+                    Scan
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Modal>
 
 
 

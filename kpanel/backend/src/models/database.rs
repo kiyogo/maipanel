@@ -17,6 +17,15 @@ pub struct DatabaseEntity {
     pub version: Option<String>,
     #[serde(rename = "lastBackup")]
     pub last_backup: Option<String>,
+    #[serde(rename = "filePath")]
+    pub file_path: Option<String>,
+    #[serde(rename = "projectLink")]
+    pub project_link: Option<String>,
+    #[serde(rename = "memoryLimit")]
+    pub memory_limit: Option<String>,
+    #[serde(rename = "maxConnections")]
+    pub max_connections: Option<i32>,
+    #[serde(rename = "createdAt", alias = "created_at")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -32,6 +41,14 @@ pub struct CreateDatabaseDto {
     pub version: Option<String>,
     #[serde(rename = "lastBackup")]
     pub last_backup: Option<String>,
+    #[serde(rename = "filePath")]
+    pub file_path: Option<String>,
+    #[serde(rename = "projectLink")]
+    pub project_link: Option<String>,
+    #[serde(rename = "memoryLimit")]
+    pub memory_limit: Option<String>,
+    #[serde(rename = "maxConnections")]
+    pub max_connections: Option<i32>,
 }
 
 fn default_db_type() -> String {
@@ -50,6 +67,14 @@ pub struct UpdateDatabaseDto {
     pub version: Option<String>,
     #[serde(rename = "lastBackup")]
     pub last_backup: Option<String>,
+    #[serde(rename = "filePath")]
+    pub file_path: Option<String>,
+    #[serde(rename = "projectLink")]
+    pub project_link: Option<String>,
+    #[serde(rename = "memoryLimit")]
+    pub memory_limit: Option<String>,
+    #[serde(rename = "maxConnections")]
+    pub max_connections: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]

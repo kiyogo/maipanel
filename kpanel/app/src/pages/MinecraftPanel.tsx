@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { KTable } from '../components/KTable';
 import {
@@ -73,6 +73,7 @@ import {
 } from '@ant-design/icons';
 import { useLanguage } from '../context/LanguageContext';
 import FilesPage from './Files';
+import { REAL_MODRINTH_PLUGINS } from './realMarketplacePlugins';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -153,8 +154,162 @@ interface MarketplaceItem {
   size: string;
   desc: string;
   icon: React.ReactNode;
+  imageUrl?: string;
   installed: boolean;
 }
+
+const DEFAULT_PLUGIN_IMAGE_URL = 'https://mc-heads.net/avatar/MHF_Chest/64';
+
+const PLUGIN_WEB_IMAGES: Record<string, string> = {
+  essentialsx: 'https://cdn.modrinth.com/data/hXiIvTyT/e621675be1d0421b43b65ab8082507532d937009_96.webp',
+  luckperms: 'https://cdn.modrinth.com/data/Vebnzrzj/90943902cc650e95b167265b8f2d7c893f82c8f4_96.webp',
+  worldedit: 'https://cdn.modrinth.com/data/1u6JkXh5/30698991048ced77e60c4e8284007d3782f2e6a3_96.webp',
+  worldguard: 'https://cdn.modrinth.com/data/DKY9btbd/e1281ffadc4e194780bd31eb89ae6ea2537ec41b_96.webp',
+  vault: 'https://cdn.modrinth.com/data/ayRaM8J7/75b4141b5e316a73a0372e895bb24e09122759f1_96.webp',
+  geyser: 'https://cdn.modrinth.com/data/wKkoqHrH/6e8e781d5669ecef9e19a73b5c2eed060d6f73e7_96.webp',
+  'geyser-spigot': 'https://cdn.modrinth.com/data/wKkoqHrH/6e8e781d5669ecef9e19a73b5c2eed060d6f73e7_96.webp',
+  protocollib: 'https://cdn.modrinth.com/data/DqcgUFzu/9ccb586f05e750dc90618c8e125b01073f399d58.jpeg',
+  spark: 'https://cdn.modrinth.com/data/l6YH9Als/61a777dd08a8447ac93e8b6372e6d27d48cd1e1a_96.webp',
+  coreprotect: 'https://cdn.modrinth.com/data/Lu3KuzdV/b2c4b7b0033ab09cc166f2848003ef3a02c70a83.png',
+  viaversion: 'https://cdn.modrinth.com/data/P1OZGk5p/ad14260a7308dc9e4c3385f3f6b5bdabfe17f295_96.webp',
+  griefprevention: 'https://cdn.modrinth.com/data/O4o4mKaq/6aeade7ea5551c41dbe71e379ea893777356650d_96.webp',
+  multiverse: 'https://cdn.modrinth.com/data/3wmN97b8/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  'multiverse-core': 'https://cdn.modrinth.com/data/3wmN97b8/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  clearlag: 'https://cdn.modrinth.com/data/hztRDemC/f7004830c9dee81baf14786950c8cfdaf0110b99_96.webp',
+  citizens: 'https://cdn.modrinth.com/data/qijoXbE5/f497fc92cd99f6e2bd7f43efb5a9eb9337c46ed2_96.webp',
+  decentholograms: 'https://cdn.modrinth.com/data/w02MKsTg/da26ff80e9bcd5646284c57dd06a57b2e4361027.png',
+  tab: 'https://cdn.modrinth.com/data/gG7VFbG0/4a7fcab5db748296adac920926efff93b1da416d_96.webp',
+  gsit: 'https://cdn.modrinth.com/data/GOHbQGyX/305f96bcdf7e2a419a8edee82657e7503a8a6e36.jpeg',
+  skinsrestorer: 'https://cdn.modrinth.com/data/TsLS8Py5/a23c71312561d40d0e182d88585b71be9b5e8d81.webp',
+  placeholderapi: 'https://cdn.modrinth.com/data/lKEzGugV/4ae5b09229ece3e8d10c113ffe09361adafc7dc6_96.webp',
+  discordsrv: 'https://cdn.modrinth.com/data/UmLGoGij/icon.png',
+  deluxemenus: 'https://cdn.modrinth.com/data/kKZkPgJ7/469ce9cd0fdf3075c20663fc750f2c06e4afbffe_96.webp',
+  aureliumskills: 'https://cdn.modrinth.com/data/uDdZAVls/aadaedbbb7f8c142a625a11081aa0d9bdfafecc2.jpeg',
+  vulcan: 'https://cdn.modrinth.com/data/XkvcN5s3/7ccca29c0e7167c468cb471c55cd23835013a702_96.webp',
+  'vulcan anticheat': 'https://cdn.modrinth.com/data/XkvcN5s3/7ccca29c0e7167c468cb471c55cd23835013a702_96.webp',
+  grimac: 'https://cdn.modrinth.com/data/p8Dsa5jy/829abe210d4c1fe64e49589c927f4c0d05a32f33_96.webp',
+  'grim anticheat': 'https://cdn.modrinth.com/data/p8Dsa5jy/829abe210d4c1fe64e49589c927f4c0d05a32f33_96.webp',
+  chunky: 'https://cdn.modrinth.com/data/fALzjamp/e1954413665e57b7bae1feef44eda530270c7d47_96.webp',
+  shopkeepers: 'https://cdn.modrinth.com/data/pznDR0gz/326c1b1c092f939e78bf338304f0f3603bdff836_96.webp',
+  fastasyncworldedit: 'https://cdn.modrinth.com/data/z4HZZnLr/1dab3e5596f37ade9a65f3587254ff61a9cf3c43.svg',
+  floodgate: 'https://cdn.modrinth.com/data/bWrNNfkb/851eeb9b5daf37baaebe7e8f25e8437735897c9c_96.webp',
+  simplevoicechat: 'https://cdn.modrinth.com/data/9eGKb6K1/icon.png',
+  multiverseportals: 'https://cdn.modrinth.com/data/8VMk6P0I/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  multiverseinventories: 'https://cdn.modrinth.com/data/qvdtDX3s/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  lwcextended: 'https://cdn.modrinth.com/data/rAVMDz0v/df1ba8943917bdac59575809324484a0e158b943.jpeg',
+  openinv: 'https://cdn.modrinth.com/data/1UlvXbzL/be9d7d0d88acea10779dda2049dd0e9041080119.png',
+  supervanish: 'https://cdn.modrinth.com/data/rabHya7R/740024c2587ce0f1a92beeb9f73339dfc870573b_96.webp',
+  advancedportals: 'https://cdn.modrinth.com/data/8VMk6P0I/3e3c705351a85c68b78a6131aff23f4674b2f71f_96.webp',
+  mycommand: 'https://cdn.modrinth.com/data/h6DjcldO/50aca5721f8ddce0aac7811987968c112f5b178a_96.webp',
+  viabackwards: 'https://cdn.modrinth.com/data/NpvuJQoq/c9fd86f343657c62206d5b82fee1d2b24f0b278d_96.webp',
+  viarewind: 'https://cdn.modrinth.com/data/TbHIxhx5/f59ffe031387b06a9b1efa736dbbb4db44284574_96.webp',
+  ultimatetimber: 'https://cdn.modrinth.com/data/dLucfkDg/b07e734515744d2dc7c9857582447ac18f088462.png',
+  excellentcrates: 'https://cdn.modrinth.com/data/TdefKtjL/eb420560f78ebbec7fe7d7d4c3c8625616020d97_96.webp',
+  playerpoints: 'https://cdn.modrinth.com/data/bPX4jcVd/a3d02440046afaf2d9a6efd732d38b141a10b8d5_96.webp',
+  townyadvanced: 'https://cdn.modrinth.com/data/Vs77PB2W/f094516d1b227a8a0495c9e1d0a6f8c58aec5ccf_96.webp',
+  factionsuuid: 'https://cdn.modrinth.com/data/ZjwW8Q6n/icon.png',
+  saberfactions: 'https://cdn.modrinth.com/data/ZjwW8Q6n/icon.png',
+  griefdefender: 'https://cdn.modrinth.com/data/W0f8lqnR/d7f8b411b2d8b6626dc3f1c93b0cc5287e04c743.png',
+  redprotect: 'https://cdn.modrinth.com/data/loXscTUV/d3cba12115315c4841794e4f8821cb1f9518f3ec_96.webp',
+  worldguardextraflags: 'https://cdn.modrinth.com/data/DKY9btbd/e1281ffadc4e194780bd31eb89ae6ea2537ec41b_96.webp',
+  chunkyborder: 'https://cdn.modrinth.com/data/s86X568j/c7133164c01d0944b68082b81b39257a90d5eb81_96.webp',
+  papertweaks: 'https://cdn.modrinth.com/data/zSoBFZq0/3e6460d871ec107db382bac42ce34d5aa74ec9a6.webp',
+  stackmob: 'https://cdn.modrinth.com/data/EqaioisK/80fb854272f85580bafc4286825d8770adbd3cc1.jpeg',
+  rosestacker: 'https://cdn.modrinth.com/data/Bt25s2nb/77379061288335c5e669db4b730fc5432daec56f_96.webp',
+  levelledmobs: 'https://cdn.modrinth.com/data/eX8JZ3Zr/f794dbcc552ec1f4ec34087ff6a900568ffa2569.jpeg',
+  armorstandtools: 'https://cdn.modrinth.com/data/tLPuDSOw/36b96b022ede93d267c389d2e77e5e85a71decc3_96.webp',
+  commandpanels: 'https://cdn.modrinth.com/data/towqcvHT/e4825bf1c8836bfcfd7d80a24b2aa8d6d3528704_96.webp',
+  chestcommands: 'https://cdn.modrinth.com/data/QI2CAnAl/4ce78428342f309c4264536deb4eb41d32d4d6f3_96.webp',
+  fancyholograms: 'https://cdn.modrinth.com/data/5QNgOj66/cc884d7e7e8e5f2febaff17898b3a6af9397060e_96.webp',
+  fancynpcs: 'https://cdn.modrinth.com/data/EeyAn23L/36f54e5fe22b6d6c23a72ebd589f78531e3ced51_96.webp',
+  holographicdisplays: 'https://cdn.modrinth.com/data/w02MKsTg/da26ff80e9bcd5646284c57dd06a57b2e4361027.png',
+  titlemanager: 'https://cdn.modrinth.com/data/pWXJaKrX/b84b1b6024006e54b2496c12689eaa7ad6d630c2_96.webp',
+  combatlogx: 'https://cdn.modrinth.com/data/NLTQxXZx/22a4812810b3066c22eb8359c0741f987bf066a2_96.webp',
+  pvpmanager: 'https://cdn.modrinth.com/data/1Ffl2uIq/64a67aa9d6de1a6d9eeb507b1c6868880070810a_96.webp',
+  anticombatlog: 'https://cdn.modrinth.com/data/rflThpVC/4dc3aa5e3f728c7e0159cf3601362af8beb3dad4_96.webp',
+  quickshop: 'https://cdn.modrinth.com/data/ijC5dDkD/1cc5f6d1bc74e07972a75ded8ad7ae7e7136d444.jpeg',
+  auctionhouse: 'https://cdn.modrinth.com/data/wEEm8lAQ/ad1848280ce51ad9754e11fb21083b8298104294_96.webp',
+  tradesystem: 'https://cdn.modrinth.com/data/QwSv27Dm/632917d7f69e1523995c7579a53140d8be91e82c.png',
+  playerwarps: 'https://cdn.modrinth.com/data/78UIus5e/edaf955c4e11c6428ff2cab8841cf868513c7afa_96.webp',
+  betterrtp: 'https://cdn.modrinth.com/data/8fW0q2Yg/872297c1ea162fd1768db30b97c12e6c6c83750f_96.webp',
+  inventoryrollback: 'https://cdn.modrinth.com/data/XWKWAzd8/cc87a53f42d579ddfec87581e01f1c8231681d93_96.webp',
+  drivebackupv2: 'https://cdn.modrinth.com/data/BQbKkmMm/7fda94b2835c4297bc7b58a0f5f6464b65cd34c5_96.webp',
+  autosaveworld: 'https://cdn.modrinth.com/data/fyMhE6uu/9ca906f7ea0ff8c9cfaa7619239f7b3b4f719873_96.webp',
+  fastlogin: 'https://cdn.modrinth.com/data/dmpkLjdL/a4ac079a3597104e80618d2d3f4d571079ca1c0e_96.webp',
+  authme: 'https://cdn.modrinth.com/data/9js4IEHC/bf0d2fab801281ec57a1a0d80b0e5f4e6cb92af1_96.webp',
+  bungeeguard: 'https://cdn.modrinth.com/data/vDyrHl8l/3fb71e6ada5f72f0f04e565a4b5d08c45814c9bf.png',
+  velocity: 'https://cdn.modrinth.com/data/qpA3SxtS/a3d4afe10b9f7aa4bcc4f5bacafc826deeb89a4a_96.webp',
+  premiumvanish: 'https://cdn.modrinth.com/data/UL4bJFDY/9bba723ce1e83e7b388a3edc76d1d990d12e1531_96.webp',
+  litebans: 'https://cdn.modrinth.com/data/zGYJG6Zh/e3730cc2ff44ab6ce952e9b192114fcbce25dbda_96.webp',
+  advancedban: 'https://cdn.modrinth.com/data/R3E5uuSm/7ef9f6889dc1bd841e9176929960a1cef3980147_96.webp',
+  banmanager: 'https://cdn.modrinth.com/data/7mgpQoBb/f7c85dcc9be6e60730dcb95370e968086e6ac09e.png',
+  staffplus: 'https://cdn.modrinth.com/data/QQXQVULO/05bf5b95ecb54cec29b55bc675b1ba3501186725_96.webp',
+  quests: 'https://cdn.modrinth.com/data/T8iZG3U1/9dfb546c02fc6fc5f1bd3726e426b0e00e4a6022_96.webp',
+  beautyquests: 'https://cdn.modrinth.com/data/ZbvwkXKZ/fbc72a5e7efa73685402d99eca3dbe84c2caedcc_96.webp',
+  jobsreborn: 'https://cdn.modrinth.com/data/p2ysJBWA/94908ab23549594f53f19a672e7e0b74d0be8c3c.jpeg',
+  mcmmo: 'https://cdn.modrinth.com/data/rFRhhqdO/02e9033812be3612f5ba53c923fd062ede3ab657.jpeg',
+  mmoitems: 'https://cdn.modrinth.com/data/D84QxYzS/53dcc9fcd3f5023634d580dc94e7e0d00ebef68f_96.webp',
+  mythicmobs: 'https://cdn.modrinth.com/data/NLuc7Jjh/80ddd8e4535a8305eac4edfd5ced1e8e5344e11d_96.webp',
+  mythicdungeons: 'https://cdn.modrinth.com/data/VwL5bbjd/047e2378d323215b2d562f1a6054d56ca903613a_96.webp',
+  modelengine: 'https://cdn.modrinth.com/data/T9lWNa2Y/5f885d514ae3b852a54e421b3389730165a96b49_96.webp',
+  denizen: 'https://cdn.modrinth.com/data/WoafeuVN/4cf18941568157fb54517204fc41fd8109922cbf_96.webp',
+  bluemap: 'https://cdn.modrinth.com/data/swbUV1cr/b9a17ab8c850046101a47e62037225c9b007a2ca_96.webp',
+  dynmap: 'https://cdn.modrinth.com/data/fRQREgAc/2eaa1e6a6fa03e485a319a628d6b29ba382855b4_96.webp',
+  pl3xmap: 'https://cdn.modrinth.com/data/34T8oVNY/97d50559261b4ef4663cf0433346cb93462fabbb.jpeg',
+  plan: 'https://cdn.modrinth.com/data/zau765PF/8ca146b9fafef3665622f09ec68b1fe06af99537_96.webp',
+  bentobox: 'https://cdn.modrinth.com/data/aBVLHiAW/2ad201b237497093c4957095fa9f97bf61708ed1_96.webp',
+  superiorskyblock: 'https://cdn.modrinth.com/data/T8QceHdz/13c6ad0713899e259369eadda86d404b7ce7b8fe.jpeg',
+  terra: 'https://cdn.modrinth.com/data/FIlZB9L0/170c25b35f7811337602ab5abce1050978db64dc_96.webp',
+  iris: 'https://cdn.modrinth.com/data/YL57xq9U/18d0e7f076d3d6ed5bedd472b853909aac5da202_96.webp',
+  sentinel: 'https://cdn.modrinth.com/data/64Ewzmhz/84f9f038085cfe841040ceb259479d6347b5caf0_96.webp',
+  chestshop: 'https://cdn.modrinth.com/data/QI2CAnAl/4ce78428342f309c4264536deb4eb41d32d4d6f3_96.webp',
+  signshop: 'https://cdn.modrinth.com/data/P3Yc7OL7/9242f7c0a09b917713b037c285da1923dfa47291_96.webp',
+  economyshopgui: 'https://cdn.modrinth.com/data/XEaQbTDg/5de2dfe21c9a4ad2d1508c098c8b5097293ca2dc_96.webp',
+  crazycrates: 'https://cdn.modrinth.com/data/r3BBZyf3/b9b97239874e52abc8b64b9036e426e8b95a4373_96.webp',
+  nuvotifier: 'https://cdn.modrinth.com/data/YbRigZrU/0c8f25143bbb577b46662c82d6fa19e21d3df127.png',
+  ajleaderboards: 'https://cdn.modrinth.com/data/C9BKEl8Y/2c6bcfdd96632ed50cb9de0c3e2b00ae5c143bb1.png',
+  interactivechat: 'https://cdn.modrinth.com/data/VOenPQ01/6f1fba8bd3556efdd567755d8ffbe6cae53b1fe7.png',
+  chatcontrol: 'https://cdn.modrinth.com/data/XGimhYe2/094ef94681bcff4a32d6a17db80f62ef60d34303_96.webp',
+  lpc: 'https://cdn.modrinth.com/data/4o7Lp9aB/342a833639d5bc9944521458ef94bc1d70339d88.jpeg',
+  freedomchat: 'https://cdn.modrinth.com/data/MubyTbnA/5a983c676e3a58f4f579315e7ac5050c52c01f13_96.webp',
+  antipopup: 'https://cdn.modrinth.com/data/HFTnFHKn/28cb2ac7204e214d9fe13ce890cfc0e643b072c0_96.webp',
+  themis: 'https://cdn.modrinth.com/data/p8Dsa5jy/829abe210d4c1fe64e49589c927f4c0d05a32f33_96.webp',
+  matrix: 'https://cdn.modrinth.com/data/dPf5THEO/c37a20aa77566aa57ec909b961a31f488ad9b79d_96.webp',
+  crazyenchantments: 'https://cdn.modrinth.com/data/krxPuhWb/af2ac4ec0d3f3183bde58911a75b54b04499eeb0_96.webp',
+  advancedenchantments: 'https://cdn.modrinth.com/data/a4GdeBsV/2151e15c3d8c4b11084f6e4f556e01043c543e49_96.webp',
+  ecoenchants: 'https://cdn.modrinth.com/data/flxphw97/3216eded3c97bbb71a92d0f21782ca14bed60769_96.webp',
+  executableitems: 'https://cdn.modrinth.com/data/g8Zwnnmn/6dc7b0d3d2042e7b3e6ba897c22ec026fef26780_96.webp',
+  itemsadder: 'https://cdn.modrinth.com/data/z7nRcGQf/d98ed5a467e14f7c2f2ed1c022d00fea421adbdc_96.webp',
+  oraxen: 'https://cdn.modrinth.com/data/pVpXd1r3/a85e126945bd3a5e899096831534c61bb584b60f_96.webp',
+  nexo: 'https://cdn.modrinth.com/data/qUy8udds/6660a466deb3e07d26eba12688dcb90ebdf135b8.webp',
+  breweryx: 'https://cdn.modrinth.com/data/gvXaGv1n/f1f2ac84e47d19a0b146295f6c2269ca02d48735_96.webp',
+  prism: 'https://cdn.modrinth.com/data/1OE8wbN0/2fecc17cdc6036b648f0defc7c9a85a6733be435_96.webp',
+  logblock: 'https://cdn.modrinth.com/data/5EtGIMjO/0143f8fc135c6c6a694d7e2f9e0588e5e187af3a_96.webp',
+  voidgen: 'https://cdn.modrinth.com/data/DCTiMOWF/b33bc2cd7c7f5745bacd956838c50b25078f7d11_96.webp',
+  lands: 'https://cdn.modrinth.com/data/MdznSbKA/5b106d3f8e7f42ab1613e1b6f08da918d2c6eb90_96.webp',
+  villagermarket: 'https://cdn.modrinth.com/data/XDNCPFDR/32b5567b809145e863cf8c302549e707d7486873_96.webp',
+};
+
+const REAL_PLUGIN_IMAGE_MAP: Record<string, string> = {};
+for (const item of REAL_MODRINTH_PLUGINS) {
+  if (item.imageUrl) {
+    REAL_PLUGIN_IMAGE_MAP[item.id.toLowerCase()] = item.imageUrl;
+    REAL_PLUGIN_IMAGE_MAP[item.name.toLowerCase()] = item.imageUrl;
+    REAL_PLUGIN_IMAGE_MAP[item.name.toLowerCase().replace(/[^a-z0-9]/g, '')] = item.imageUrl;
+  }
+}
+
+const resolvePluginImageUrl = (idOrName: string): string => {
+  const cleanKey = (idOrName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const rawLower = (idOrName || '').toLowerCase().trim();
+  return (
+    PLUGIN_WEB_IMAGES[rawLower] ||
+    PLUGIN_WEB_IMAGES[cleanKey] ||
+    REAL_PLUGIN_IMAGE_MAP[rawLower] ||
+    REAL_PLUGIN_IMAGE_MAP[cleanKey] ||
+    DEFAULT_PLUGIN_IMAGE_URL
+  );
+};
 
 const basePlugins: MarketplaceItem[] = [
   {
@@ -523,67 +678,37 @@ const basePlugins: MarketplaceItem[] = [
   }
 ];
 
-const extraPluginsList: MarketplaceItem[] = Array.from({ length: 90 }).map((_, index) => {
-  const id = `plugin-gen-${index + 1}`;
-  const names = [
-    'FastAsyncWorldEdit', 'Floodgate', 'SimpleVoiceChat', 'Multiverse-Portals', 'Multiverse-Inventories',
-    'LuckPerms-Wrapper', 'CoreProtect-Lookup', 'LWC-Extended', 'OpenInv', 'SuperVanish',
-    'AdvancedPortals', 'MyCommand', 'PlaceholderAPI-Expansion', 'ProtocolLib-Helper', 'ViaBackwards',
-    'ViaRewind', 'UltimateTimber', 'ExcellentCrates', 'PlayerPoints', 'TownyAdvanced',
-    'FactionsUUID', 'SaberFactions', 'GriefDefender', 'RedProtect', 'WorldGuardExtraFlags',
-    'FastChunkPregenerator', 'PaperTweak', 'LagGoggles', 'StackMob', 'MobManager',
-    'ArmorStandTools', 'CommandPanels', 'ChestCommands', 'AnimatedNames', 'HolographicDisplays',
-    'TitleManager', 'Scoreboard-Revision', 'CombatLogX', 'PvPManager', 'AntiCombatLog',
-    'QuickShop', 'AuctionHouse', 'TradeSystem', 'PlayerWarps', 'SetSpawn',
-    'WarpPortals', 'BetterRTP', 'RandomTeleport', 'SkinsRestorer-API', 'CustomSkins',
-    'InventoryRollback', 'AdvancedBackups', 'DriveBackupV2', 'BackupToFTP', 'AutoSaveWorld',
-    'FastLogin', 'AuthMe', 'SkinsRestorer-Bungee', 'LuckPerms-Bungee', 'TAB-Bungee',
-    'BungeeGuard', 'Waterfall-Helper', 'Velocity-Helper', 'Protocolize', 'PremiumVanish',
-    'LiteBans', 'AdvancedBan', 'MaxBans', 'MuteManager', 'ReportSystem',
-    'StaffPlus', 'OpenAdmin', 'ServerTutorial', 'Hologram-Store', 'NPC-Shop',
-    'Quests', 'ProQuests', 'BeautyQuests', 'JobsReborn', 'McMMO',
-    'RPG-Inventory', 'MythicMobs', 'ModelEngine', 'Denizen'
-  ];
-  const authors = ['EngineHub', 'GeyserMC', 'henryko', 'Multiverse', 'Luck', 'Intelli', 'Slekit', 'dmulloy2', 'NEZNAMY', 'ExtendedClip', 'bob7l', 'ViaVersion'];
-  const platforms: ('SpigotMC' | 'Modrinth' | 'CurseForge')[] = ['SpigotMC', 'Modrinth', 'CurseForge'];
-  const categories: ('admin' | 'world' | 'performance' | 'gameplay' | 'cosmetics')[] = ['admin', 'world', 'performance', 'gameplay', 'cosmetics'];
-  
-  const name = names[index % names.length] + ` (Addon ${Math.floor(index / names.length) + 1})`;
-  const author = authors[index % authors.length];
-  const downloads = (Math.random() * 5 + 0.1).toFixed(1) + 'M';
-  const rating = +(4.5 + Math.random() * 0.5).toFixed(1);
-  const platform = platforms[index % platforms.length];
-  const category = categories[index % categories.length];
-  const version = `1.${Math.floor(Math.random() * 5)}.${Math.floor(Math.random() * 10)}`;
-  const size = (Math.random() * 10 + 0.1).toFixed(1) + ' MB';
-  const desc = `Tiện ích mở rộng/Addon ${name} hỗ trợ quản trị, cấu hình nâng cao và tối ưu hiệu suất cho máy chủ Minecraft của bạn.`;
-  
-  let icon = <BuildOutlined style={{ fontSize: 22, color: '#1890ff' }} />;
-  if (category === 'admin') icon = <SafetyCertificateOutlined style={{ fontSize: 22, color: '#f5222d' }} />;
-  else if (category === 'performance') icon = <ThunderboltOutlined style={{ fontSize: 22, color: '#52c41a' }} />;
-  else if (category === 'cosmetics') icon = <DesktopOutlined style={{ fontSize: 22, color: '#eb2f96' }} />;
-  else if (category === 'gameplay') icon = <CoffeeOutlined style={{ fontSize: 22, color: '#fa8c16' }} />;
+const getCategoryIcon = (category: MarketplaceItem['category']): React.ReactNode => {
+  if (category === 'admin') return <SafetyCertificateOutlined style={{ fontSize: 22, color: '#f5222d' }} />;
+  if (category === 'performance') return <ThunderboltOutlined style={{ fontSize: 22, color: '#52c41a' }} />;
+  if (category === 'cosmetics') return <DesktopOutlined style={{ fontSize: 22, color: '#eb2f96' }} />;
+  if (category === 'gameplay') return <CoffeeOutlined style={{ fontSize: 22, color: '#fa8c16' }} />;
+  return <BuildOutlined style={{ fontSize: 22, color: '#1890ff' }} />;
+};
 
-  return {
-    id,
-    name,
-    author,
-    downloads,
-    rating,
-    platform,
-    category,
-    version,
-    size,
-    desc,
-    icon,
-    installed: false
-  };
-});
+const extraPluginsList: MarketplaceItem[] = REAL_MODRINTH_PLUGINS.map(item => ({
+  id: item.id,
+  name: item.name,
+  author: item.author,
+  downloads: item.downloads,
+  rating: item.rating,
+  platform: item.platform,
+  category: item.category,
+  version: item.version,
+  size: item.size,
+  desc: item.desc,
+  icon: getCategoryIcon(item.category),
+  imageUrl: item.imageUrl || resolvePluginImageUrl(item.id || item.name),
+  installed: false
+}));
 
 const marketplacePluginsList: MarketplaceItem[] = [
-  ...basePlugins,
+  ...basePlugins.map(item => ({
+    ...item,
+    imageUrl: item.imageUrl || resolvePluginImageUrl(item.id || item.name)
+  })),
   ...extraPluginsList
-];;
+];
 
 interface SoftwareCore {
   id: string;
@@ -1250,11 +1375,87 @@ const MinecraftPanel: React.FC = () => {
   };
 
   // Plugin Marketplace Store state
+  const STORE_BATCH_SIZE = 12;
   const [storeSubTab, setStoreSubTab] = useState<'store' | 'installed'>('store');
   const [storeSearch, setStoreSearch] = useState('');
   const [storeCategory, setStoreCategory] = useState<string>('all');
   const [storePlatform, setStorePlatform] = useState<string>('all');
   const [marketplacePlugins, setMarketplacePlugins] = useState<MarketplaceItem[]>(marketplacePluginsList);
+  const [visibleStoreCount, setVisibleStoreCount] = useState<number>(STORE_BATCH_SIZE);
+  const storeSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const filteredMarketplacePlugins = useMemo(() => {
+    const q = storeSearch.trim().toLowerCase();
+    return marketplacePlugins.filter(item => {
+      const matchSearch =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.desc.toLowerCase().includes(q) ||
+        item.author.toLowerCase().includes(q);
+      const matchCategory = storeCategory === 'all' || item.category === storeCategory;
+      const matchPlatform = storePlatform === 'all' || item.platform === storePlatform;
+      return matchSearch && matchCategory && matchPlatform;
+    });
+  }, [marketplacePlugins, storeSearch, storeCategory, storePlatform]);
+
+  const visibleMarketplacePlugins = useMemo(
+    () => filteredMarketplacePlugins.slice(0, visibleStoreCount),
+    [filteredMarketplacePlugins, visibleStoreCount]
+  );
+
+  useEffect(() => {
+    setVisibleStoreCount(STORE_BATCH_SIZE);
+  }, [storeSearch, storeCategory, storePlatform, storeSubTab, activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'plugins' || storeSubTab !== 'store') return;
+    if (visibleStoreCount >= filteredMarketplacePlugins.length) return;
+
+    const sentinel = storeSentinelRef.current;
+    const scrollContainer = document.querySelector('.ant-layout-content') as HTMLElement | null;
+
+    const loadMore = () => {
+      setVisibleStoreCount(prev =>
+        prev < filteredMarketplacePlugins.length
+          ? Math.min(prev + STORE_BATCH_SIZE, filteredMarketplacePlugins.length)
+          : prev
+      );
+    };
+
+    let observer: IntersectionObserver | null = null;
+    if (sentinel && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some(entry => entry.isIntersecting)) {
+            loadMore();
+          }
+        },
+        {
+          root: scrollContainer || null,
+          rootMargin: '220px 0px',
+          threshold: 0.01
+        }
+      );
+      observer.observe(sentinel);
+    }
+
+    const handleScroll = () => {
+      if (!sentinel) return;
+      const rect = sentinel.getBoundingClientRect();
+      const viewHeight = scrollContainer ? scrollContainer.clientHeight : window.innerHeight;
+      if (rect.top <= viewHeight + 240) {
+        loadMore();
+      }
+    };
+
+    const target: EventTarget = scrollContainer || window;
+    target.addEventListener('scroll', handleScroll, { passive: true });
+
+    return () => {
+      if (observer) observer.disconnect();
+      target.removeEventListener('scroll', handleScroll);
+    };
+  }, [activeTab, storeSubTab, visibleStoreCount, filteredMarketplacePlugins.length]);
 
   const [pluginSearch, setPluginSearch] = useState('');
   const [selectedPluginRowKeys, setSelectedPluginRowKeys] = useState<React.Key[]>([]);
@@ -2459,7 +2660,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'overview',
               label: 'Thống kê & Tổng quan',
-              children: (
+              children: activeTab !== 'overview' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   {/* Header Banner Card */}
                   <Card
@@ -2606,7 +2807,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'software',
               label: 'Phần mềm (Software Cores)',
-              children: (
+              children: activeTab !== 'software' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   {/* Current Active Core Banner */}
                   <Card size="small" style={{ background: '#e0f2f1', borderColor: '#b2dfdb', borderRadius: 8, marginBottom: 16 }}>
@@ -2720,7 +2921,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'console',
               label: 'Console & Dòng lệnh (RCON)',
-              children: (
+              children: activeTab !== 'console' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   <Card size="small" style={{ background: '#1e1e1e', borderColor: '#333', borderRadius: 8, overflow: 'hidden' }} bodyStyle={{ padding: 0 }}>
                     {/* Log Terminal Window */}
@@ -2768,7 +2969,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'config',
               label: 'Cấu hình (server.properties)',
-              children: (
+              children: activeTab !== 'config' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   {/* Action Bar & Search Header */}
                   <div style={{ marginBottom: 16 }}>
@@ -3473,7 +3674,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'players',
               label: 'Quản lý Người chơi',
-              children: (
+              children: activeTab !== 'players' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                     <Input
@@ -3580,7 +3781,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'plugins',
               label: 'Cửa hàng Plugin & Mod',
-              children: (
+              children: activeTab !== 'plugins' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   {/* Top Bar Navigation Sub-tabs */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
@@ -3590,14 +3791,14 @@ const MinecraftPanel: React.FC = () => {
                         onClick={() => setStoreSubTab('store')}
                         style={storeSubTab === 'store' ? { backgroundColor: '#009688', borderColor: '#009688' } : {}}
                       >
-                        Cửa hàng Marketplace ({marketplacePlugins.length})
+                        Cửa hàng Marketplace
                       </Button>
                       <Button
                         type={storeSubTab === 'installed' ? 'primary' : 'default'}
                         onClick={() => setStoreSubTab('installed')}
                         style={storeSubTab === 'installed' ? { backgroundColor: '#009688', borderColor: '#009688' } : {}}
                       >
-                        Plugin & Mod đã cài đặt ({plugins.length})
+                        Đã cài đặt
                       </Button>
                     </Space>
 
@@ -3631,7 +3832,8 @@ const MinecraftPanel: React.FC = () => {
                                 { label: 'Admin & Bảo mật', value: 'admin' },
                                 { label: 'Thế giới & Xây dựng', value: 'world' },
                                 { label: 'Tối ưu & Hiệu năng', value: 'performance' },
-                                { label: 'Lối chơi & Tính năng', value: 'gameplay' }
+                                { label: 'Lối chơi & Tính năng', value: 'gameplay' },
+                                { label: 'Giao diện & Trang trí', value: 'cosmetics' }
                               ]}
                             />
                           </Col>
@@ -3654,52 +3856,71 @@ const MinecraftPanel: React.FC = () => {
 
                       {/* Plugins Marketplace Grid */}
                       <Row gutter={[16, 16]}>
-                        {marketplacePlugins
-                          .filter(item => {
-                            const matchSearch = item.name.toLowerCase().includes(storeSearch.toLowerCase()) ||
-                              item.desc.toLowerCase().includes(storeSearch.toLowerCase()) ||
-                              item.author.toLowerCase().includes(storeSearch.toLowerCase());
-                            const matchCategory = storeCategory === 'all' || item.category === storeCategory;
-                            const matchPlatform = storePlatform === 'all' || item.platform === storePlatform;
-                            return matchSearch && matchCategory && matchPlatform;
-                          })
-                          .map(item => (
-                            <Col xs={24} sm={12} lg={8} key={item.id}>
+                        {visibleMarketplacePlugins.map(item => (
+                            <Col xs={24} sm={12} lg={8} key={item.id} style={{ display: 'flex' }}>
                               <Card
                                 hoverable
                                 size="small"
                                 style={{
-                                  borderRadius: 8,
+                                  borderRadius: 10,
+                                  width: '100%',
                                   height: '100%',
+                                  margin: 0,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  borderColor: item.installed ? '#b7eb8f' : '#e8e8e8'
+                                }}
+                                bodyStyle={{
                                   display: 'flex',
                                   flexDirection: 'column',
                                   justifyContent: 'space-between',
-                                  borderColor: item.installed ? '#b7eb8f' : '#e8e8e8'
+                                  flex: 1,
+                                  padding: 14
                                 }}
                               >
                                 <div>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
-                                    <Space align="center">
-                                      {item.icon}
-                                      <div>
-                                        <Text strong style={{ fontSize: 15 }}>{item.name}</Text>
-                                        <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+                                      <img
+                                        src={item.imageUrl || resolvePluginImageUrl(item.id || item.name)}
+                                        alt={item.name}
+                                        loading="lazy"
+                                        decoding="async"
+                                        onError={(e) => {
+                                          const target = e.currentTarget;
+                                          if (target.src !== DEFAULT_PLUGIN_IMAGE_URL) {
+                                            target.src = DEFAULT_PLUGIN_IMAGE_URL;
+                                          }
+                                        }}
+                                        style={{
+                                          width: 40,
+                                          height: 40,
+                                          borderRadius: 8,
+                                          objectFit: 'cover',
+                                          flexShrink: 0,
+                                          backgroundColor: '#f5f5f5',
+                                          border: '1px solid #f0f0f0'
+                                        }}
+                                      />
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <Text strong style={{ fontSize: 15, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</Text>
+                                        <div style={{ display: 'flex', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
                                           <Tag color={item.platform === 'SpigotMC' ? 'orange' : item.platform === 'Modrinth' ? 'green' : 'purple'} style={{ fontSize: 10, margin: 0 }}>
                                             {item.platform}
                                           </Tag>
                                           <Tag style={{ fontSize: 10, margin: 0 }}>v{item.version}</Tag>
                                         </div>
                                       </div>
-                                    </Space>
-                                    <Text type="secondary" style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11 }}><StarFilled style={{ color: '#fadb14', marginRight: 4 }} />{item.rating}</Text>
+                                    </div>
+                                    <Text type="secondary" style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, flexShrink: 0, marginLeft: 8 }}><StarFilled style={{ color: '#fadb14', marginRight: 4 }} />{item.rating}</Text>
                                   </div>
 
-                                  <Paragraph type="secondary" style={{ fontSize: 12, minHeight: 36, marginBottom: 12, lineHeight: '1.5' }}>
+                                  <Paragraph type="secondary" style={{ fontSize: 12, minHeight: 38, marginBottom: 12, lineHeight: '1.5' }}>
                                     {item.desc}
                                   </Paragraph>
                                 </div>
 
-                                <div style={{ paddingTop: 8, borderTop: '1px solid #f0f0f0' }}>
+                                <div style={{ paddingTop: 4 }}>
                                   <Row justify="space-between" align="middle" style={{ marginBottom: 8, width: '100%' }}>
                                     <Col><Text type="secondary" style={{ fontSize: 11 }}>Tác giả: <Text strong>{item.author}</Text></Text></Col>
                                     <Col style={{ textAlign: 'right' }}><Text type="secondary" style={{ fontSize: 11 }}><DownloadOutlined style={{ marginRight: 4 }} />{item.downloads}</Text></Col>
@@ -3725,6 +3946,20 @@ const MinecraftPanel: React.FC = () => {
                             </Col>
                           ))}
                       </Row>
+
+                      {visibleStoreCount < filteredMarketplacePlugins.length && (
+                        <div
+                          ref={storeSentinelRef}
+                          style={{
+                            textAlign: 'center',
+                            padding: '16px 0 8px',
+                            color: '#8c8c8c',
+                            fontSize: 13
+                          }}
+                        >
+                          Đang tải thêm plugin khi cuộn xuống...
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div>
@@ -3764,7 +3999,36 @@ const MinecraftPanel: React.FC = () => {
                         size="middle"
                         rowSelection={{ selectedRowKeys: selectedPluginRowKeys, onChange: setSelectedPluginRowKeys }}
                         columns={[
-                          { title: 'Tên Plugin', dataIndex: 'name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (t) => <Text strong>{t}</Text> },
+                          {
+                            title: 'Tên Plugin',
+                            dataIndex: 'name',
+                            key: 'name',
+                            sorter: (a, b) => a.name.localeCompare(b.name),
+                            render: (t) => (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <img
+                                  src={resolvePluginImageUrl(String(t || ''))}
+                                  alt={String(t || 'Plugin')}
+                                  onError={(e) => {
+                                    const target = e.currentTarget;
+                                    if (target.src !== DEFAULT_PLUGIN_IMAGE_URL) {
+                                      target.src = DEFAULT_PLUGIN_IMAGE_URL;
+                                    }
+                                  }}
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    borderRadius: 6,
+                                    objectFit: 'cover',
+                                    flexShrink: 0,
+                                    backgroundColor: '#f5f5f5',
+                                    border: '1px solid #f0f0f0'
+                                  }}
+                                />
+                                <Text strong>{t}</Text>
+                              </div>
+                            )
+                          },
                           { title: 'Phiên bản', dataIndex: 'version', key: 'version' },
                           { title: 'Tác giả', dataIndex: 'author', key: 'author' },
                           { title: 'Kích thước', dataIndex: 'size', key: 'size', sorter: (a, b) => parseFloat(a.size) - parseFloat(b.size) || 0 },
@@ -3810,7 +4074,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'backups',
               label: 'Thế giới & Sao lưu',
-              children: (
+              children: activeTab !== 'backups' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   <Alert message="Sao lưu dữ liệu định kỳ giúp bảo vệ thế giới của bạn khỏi các sự cố hư hỏng hoặc mất dữ liệu." type="info" showIcon style={{ marginBottom: 16 }} />
 
@@ -3853,7 +4117,7 @@ const MinecraftPanel: React.FC = () => {
             {
               key: 'files',
               label: 'Thư mục (Files)',
-              children: (
+              children: activeTab !== 'files' ? null : (
                 <div style={{ paddingTop: 12 }}>
                   <FilesPage />
                 </div>
@@ -3968,7 +4232,7 @@ const MinecraftPanel: React.FC = () => {
       >
         <Input.TextArea
           rows={16}
-          value={generateRawProperties()}
+          value={rawConfigModal ? generateRawProperties() : ''}
           readOnly
           style={{ fontFamily: 'Consolas, Monaco, monospace', fontSize: 13, background: '#1e1e1e', color: '#4ec9b0', borderRadius: 6, height: 380, minHeight: 380 }}
         />

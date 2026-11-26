@@ -1,112 +1,142 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { Button, Tag, Space, Typography, Breadcrumb, message, Modal, Form, Input, Select, Popconfirm, Dropdown, Tree, Segmented, Tooltip, InputNumber, Upload, Row, Col, Checkbox, Card, AutoComplete } from '../custom-ui';
-import { FolderOutlined, FileOutlined, UploadOutlined, DownloadOutlined, DeleteOutlined, HomeOutlined, PlusOutlined, EditOutlined, CopyOutlined, ScissorOutlined, FileZipOutlined, UnlockOutlined, EyeOutlined, SearchOutlined, AppstoreOutlined, UnorderedListOutlined, ColumnWidthOutlined, FileAddOutlined, FolderAddOutlined, ReloadOutlined, InfoCircleOutlined, ArrowLeftOutlined, ArrowRightOutlined, ArrowUpOutlined, SnippetsOutlined, CheckOutlined, RightOutlined, SaveOutlined, DatabaseOutlined, UserOutlined, DownOutlined } from '@ant-design/icons';
+import {
+  Button, Tag, Space, Typography, message, Modal, Form, Input, Select,
+  Popconfirm, Dropdown, Segmented, Tooltip, Upload, Checkbox, Card, Switch, Spin
+} from '../custom-ui';
+import {
+  FolderOutlined, FileOutlined, UploadOutlined, DownloadOutlined, DeleteOutlined,
+  PlusOutlined, EditOutlined, CopyOutlined, ScissorOutlined, FileZipOutlined,
+  UnlockOutlined, EyeOutlined, AppstoreOutlined, UnorderedListOutlined,
+  ReloadOutlined, InfoCircleOutlined, ArrowLeftOutlined, ArrowRightOutlined,
+  SnippetsOutlined, CheckOutlined, RightOutlined, SaveOutlined, ShareAltOutlined
+} from '@ant-design/icons';
 import { KTable } from '../components/KTable';
 import type { UploadProps } from '../custom-ui';
 import Selecto from 'react-selecto';
 import { useLanguage } from '../context/LanguageContext';
+import { filesApi, StoredFileNode, FileSharePayload } from '../api/endpoints';
+import api from '../api/axios';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 interface FileItem {
-  key: string; name: string; type: 'dir' | 'file'; size: string; modified: string;
-  owner?: string; group?: string; permission?: string; mime?: string;
+  key: string;
+  id: string;
+  parentId: string | null;
+  name: string;
+  type: 'dir' | 'file';
+  size: string;
+  sizeBytes: number;
+  modified: string;
+  owner: string;
+  group: string;
+  permission: string;
+  mime?: string;
 }
 
-const mockFileSystem: Record<string, FileItem[]> = {
-  '/': [
-    // Directories
-    { key: 'r01', name: 'var', type: 'dir', size: '2.5 GB', modified: '2026-06-15 10:22', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r02', name: 'etc', type: 'dir', size: '15.4 MB', modified: '2026-06-14 09:15', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r03', name: 'home', type: 'dir', size: '120.6 GB', modified: '2026-06-10 16:40', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r04', name: 'usr', type: 'dir', size: '4.8 GB', modified: '2026-06-01 08:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r05', name: 'tmp', type: 'dir', size: '240.5 MB', modified: '2026-06-21 00:01', owner: 'root', group: 'root', permission: '1777' },
-    { key: 'r06', name: 'opt', type: 'dir', size: '1.2 GB', modified: '2026-06-05 14:30', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r07', name: 'srv', type: 'dir', size: '850.3 MB', modified: '2026-06-12 11:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r08', name: 'root', type: 'dir', size: '12.4 MB', modified: '2026-06-20 22:10', owner: 'root', group: 'root', permission: '700' },
-    { key: 'r09', name: 'bin', type: 'dir', size: '320.1 MB', modified: '2026-05-20 06:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r10', name: 'sbin', type: 'dir', size: '88.7 MB', modified: '2026-05-20 06:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r11', name: 'lib', type: 'dir', size: '1.9 GB', modified: '2026-05-20 06:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r12', name: 'lib64', type: 'dir', size: '8.2 MB', modified: '2026-05-20 06:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r13', name: 'sys', type: 'dir', size: '0 B', modified: '2026-06-21 00:00', owner: 'root', group: 'root', permission: '555' },
-    { key: 'r14', name: 'proc', type: 'dir', size: '0 B', modified: '2026-06-21 00:00', owner: 'root', group: 'root', permission: '555' },
-    { key: 'r15', name: 'dev', type: 'dir', size: '4.1 KB', modified: '2026-06-21 00:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r16', name: 'run', type: 'dir', size: '1.3 MB', modified: '2026-06-21 00:01', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r17', name: 'mnt', type: 'dir', size: '0 B', modified: '2026-05-01 00:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r18', name: 'media', type: 'dir', size: '0 B', modified: '2026-05-01 00:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r19', name: 'snap', type: 'dir', size: '2.1 GB', modified: '2026-06-10 09:00', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r20', name: 'boot', type: 'dir', size: '512.3 MB', modified: '2026-05-20 06:10', owner: 'root', group: 'root', permission: '755' },
-    { key: 'r21', name: 'lost+found', type: 'dir', size: '16.0 KB', modified: '2026-01-01 00:00', owner: 'root', group: 'root', permission: '700' },
-    { key: 'r22', name: 'backups', type: 'dir', size: '45.8 GB', modified: '2026-06-20 03:00', owner: 'root', group: 'root', permission: '750' },
-    { key: 'r23', name: 'docker', type: 'dir', size: '18.4 GB', modified: '2026-06-17 05:30', owner: 'root', group: 'docker', permission: '711' },
-    // Config files
-    { key: 'r24', name: 'nginx.conf', type: 'file', size: '3.2 KB', modified: '2026-06-16 14:10', owner: 'root', group: 'root', permission: '644', mime: 'text/plain' },
-    { key: 'r25', name: 'docker-compose.yml', type: 'file', size: '1.8 KB', modified: '2026-06-17 05:40', owner: 'root', group: 'root', permission: '644', mime: 'text/yaml' },
-    { key: 'r26', name: '.env', type: 'file', size: '512 B', modified: '2026-06-17 05:45', owner: 'root', group: 'root', permission: '600', mime: 'text/plain' },
-    { key: 'r27', name: '.bashrc', type: 'file', size: '3.8 KB', modified: '2026-06-01 10:00', owner: 'root', group: 'root', permission: '644', mime: 'text/plain' },
-    { key: 'r28', name: '.bash_history', type: 'file', size: '14.2 KB', modified: '2026-06-21 09:00', owner: 'root', group: 'root', permission: '600', mime: 'text/plain' },
-    { key: 'r29', name: '.profile', type: 'file', size: '807 B', modified: '2026-05-01 00:00', owner: 'root', group: 'root', permission: '644', mime: 'text/plain' },
-    { key: 'r30', name: '.ssh', type: 'dir', size: '8.0 KB', modified: '2026-06-10 08:00', owner: 'root', group: 'root', permission: '700' },
-    { key: 'r31', name: 'fstab', type: 'file', size: '680 B', modified: '2026-05-20 06:00', owner: 'root', group: 'root', permission: '644', mime: 'text/plain' },
-    { key: 'r32', name: 'crontab', type: 'file', size: '1.1 KB', modified: '2026-06-15 08:00', owner: 'root', group: 'root', permission: '600', mime: 'text/plain' },
-    { key: 'r33', name: 'Makefile', type: 'file', size: '2.4 KB', modified: '2026-06-10 12:00', owner: 'root', group: 'root', permission: '644', mime: 'text/plain' },
-    { key: 'r34', name: 'README.md', type: 'file', size: '5.6 KB', modified: '2026-06-17 06:00', owner: 'kpanel', group: 'kpanel', permission: '644', mime: 'text/markdown' },
-    { key: 'r35', name: 'install.sh', type: 'file', size: '8.9 KB', modified: '2026-06-05 14:00', owner: 'root', group: 'root', permission: '755', mime: 'application/x-sh' },
-    { key: 'r36', name: 'setup.sh', type: 'file', size: '4.2 KB', modified: '2026-06-05 14:05', owner: 'root', group: 'root', permission: '755', mime: 'application/x-sh' },
-    { key: 'r37', name: 'backup.sh', type: 'file', size: '3.1 KB', modified: '2026-06-15 03:00', owner: 'root', group: 'root', permission: '700', mime: 'application/x-sh' },
-    { key: 'r38', name: 'deploy.sh', type: 'file', size: '6.5 KB', modified: '2026-06-17 04:50', owner: 'kpanel', group: 'kpanel', permission: '755', mime: 'application/x-sh' },
-    { key: 'r39', name: 'server.log', type: 'file', size: '128.4 MB', modified: '2026-06-21 09:55', owner: 'root', group: 'adm', permission: '640', mime: 'text/plain' },
-    { key: 'r40', name: 'error.log', type: 'file', size: '24.7 MB', modified: '2026-06-21 09:50', owner: 'root', group: 'adm', permission: '640', mime: 'text/plain' },
-    { key: 'r41', name: 'access.log', type: 'file', size: '512.8 MB', modified: '2026-06-21 09:55', owner: 'www-data', group: 'adm', permission: '640', mime: 'text/plain' },
-    { key: 'r42', name: 'database.sql', type: 'file', size: '2.3 GB', modified: '2026-06-20 03:15', owner: 'root', group: 'root', permission: '600', mime: 'application/sql' },
-    { key: 'r43', name: 'backup_2026-06-20.tar.gz', type: 'file', size: '15.6 GB', modified: '2026-06-20 03:45', owner: 'root', group: 'root', permission: '600', mime: 'application/gzip' },
-    { key: 'r44', name: 'ssl-cert.pem', type: 'file', size: '4.8 KB', modified: '2026-03-01 00:00', owner: 'root', group: 'ssl-cert', permission: '640', mime: 'text/plain' },
-    { key: 'r45', name: 'ssl-key.pem', type: 'file', size: '1.7 KB', modified: '2026-03-01 00:00', owner: 'root', group: 'root', permission: '600', mime: 'text/plain' },
-    { key: 'r46', name: 'package.json', type: 'file', size: '2.1 KB', modified: '2026-06-17 04:00', owner: 'kpanel', group: 'kpanel', permission: '644', mime: 'application/json' },
-    { key: 'r47', name: 'package-lock.json', type: 'file', size: '1.2 MB', modified: '2026-06-17 04:05', owner: 'kpanel', group: 'kpanel', permission: '644', mime: 'application/json' },
-    { key: 'r48', name: '.gitignore', type: 'file', size: '1.0 KB', modified: '2026-06-01 08:00', owner: 'kpanel', group: 'kpanel', permission: '644', mime: 'text/plain' },
-    { key: 'r49', name: 'tsconfig.json', type: 'file', size: '640 B', modified: '2026-06-01 08:00', owner: 'kpanel', group: 'kpanel', permission: '644', mime: 'application/json' },
-    { key: 'r50', name: 'vite.config.ts', type: 'file', size: '1.3 KB', modified: '2026-06-10 10:00', owner: 'kpanel', group: 'kpanel', permission: '644', mime: 'text/typescript' },
-  ],
-  '/var': [
-    { key: 'v1', name: 'log', type: 'dir', size: '1.2 GB', modified: '2026-06-15 10:20', owner: 'root', group: 'root', permission: '755' },
-    { key: 'v2', name: 'www', type: 'dir', size: '512.4 MB', modified: '2026-06-15 10:21', owner: 'www-data', group: 'www-data', permission: '755' },
-    { key: 'v3', name: 'mail', type: 'dir', size: '45.1 MB', modified: '2026-06-10 08:30', owner: 'root', group: 'mail', permission: '755' },
-  ],
-  '/var/www': [
-    { key: 'w1', name: 'html', type: 'dir', size: '15.2 MB', modified: '2026-06-15 10:21', owner: 'www-data', group: 'www-data', permission: '755' },
-    { key: 'w2', name: 'kpanel', type: 'dir', size: '490.8 MB', modified: '2026-06-17 05:00', owner: 'kpanel', group: 'kpanel', permission: '755' },
-    { key: 'w3', name: 'index.html', type: 'file', size: '1.2 KB', modified: '2026-06-15 10:21', owner: 'www-data', group: 'www-data', permission: '644', mime: 'text/html' },
-  ],
-  '/var/www/html': [
-    { key: 'h1', name: 'main.css', type: 'file', size: '4.8 KB', modified: '2026-06-15 10:21', owner: 'www-data', group: 'www-data', permission: '644', mime: 'text/css' },
-    { key: 'h2', name: 'app.js', type: 'file', size: '25.6 KB', modified: '2026-06-15 10:21', owner: 'www-data', group: 'www-data', permission: '644', mime: 'application/javascript' },
-  ],
-  '/var/www/kpanel': [
-    { key: 'kp1', name: 'backend', type: 'dir', size: '120.3 MB', modified: '2026-06-17 05:00', owner: 'kpanel', group: 'kpanel', permission: '755' },
-    { key: 'kp2', name: 'frontend', type: 'dir', size: '350.5 MB', modified: '2026-06-17 05:00', owner: 'kpanel', group: 'kpanel', permission: '755' },
-    { key: 'kp3', name: 'README.md', type: 'file', size: '820 B', modified: '2026-06-17 05:00', owner: 'kpanel', group: 'kpanel', permission: '644', mime: 'text/markdown' },
-  ],
-  '/etc': [
-    { key: 'e1', name: 'nginx', type: 'dir', size: '12.5 MB', modified: '2026-06-14 09:12', owner: 'root', group: 'root', permission: '755' },
-    { key: 'e2', name: 'hosts', type: 'file', size: '220 B', modified: '2026-06-10 12:00', owner: 'root', group: 'root', permission: '644', mime: 'text/plain' },
-    { key: 'e3', name: 'resolv.conf', type: 'file', size: '115 B', modified: '2026-06-10 12:00', owner: 'root', group: 'root', permission: '644', mime: 'text/plain' },
-  ],
-  '/home': [
-    { key: 'u1', name: 'ubuntu', type: 'dir', size: '4.2 GB', modified: '2026-06-10 16:40', owner: 'ubuntu', group: 'ubuntu', permission: '755' },
-    { key: 'u2', name: 'kpanel', type: 'dir', size: '15.8 GB', modified: '2026-06-17 04:30', owner: 'kpanel', group: 'kpanel', permission: '755' },
-  ],
+interface PathCrumb {
+  id: string | null;
+  name: string;
+}
+
+const formatBytes = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const val = bytes / Math.pow(1024, i);
+  return `${val >= 100 || i === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
+};
+
+const formatModified = (iso: string): string => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString();
+};
+
+const mapNode = (n: StoredFileNode): FileItem => ({
+  key: n.id,
+  id: n.id,
+  parentId: n.parentId ?? null,
+  name: n.name,
+  type: n.type,
+  size: n.type === 'dir' ? '—' : formatBytes(n.sizeBytes || 0),
+  sizeBytes: n.type === 'dir' ? 0 : (n.sizeBytes || 0),
+  modified: formatModified(n.modified),
+  owner: n.owner || 'kpanel',
+  group: n.group || 'kpanel',
+  permission: n.permission || (n.type === 'dir' ? '755' : '644'),
+  mime: n.mime,
+});
+
+const isArchiveName = (name: string) => {
+  const lower = name.toLowerCase();
+  return lower.endsWith('.zip') || lower.endsWith('.tar.gz') || lower.endsWith('.tgz');
 };
 
 const Files: React.FC = () => {
   const { t } = useLanguage();
-  const [path, setPath] = useState<string[]>(['/']);
+  const [crumbs, setCrumbs] = useState<PathCrumb[]>([{ id: null, name: 'Root' }]);
+  const [forwardStack, setForwardStack] = useState<PathCrumb[][]>([]);
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [loading, setLoading] = useState(false);
+
   const [showCheckboxes, setShowCheckboxes] = useState(false);
   const [showExtensions, setShowExtensions] = useState(true);
-
   const isDraggingRef = useRef(false);
   const [boundEl, setBoundEl] = useState<HTMLDivElement | null>(null);
 
+  const [open, setOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [permOpen, setPermOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
+  const [previewContent, setPreviewContent] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [savingContent, setSavingContent] = useState(false);
+
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareFile, setShareFile] = useState<FileItem | null>(null);
+  const [shareData, setShareData] = useState<FileSharePayload | null>(null);
+  const [shareLoading, setShareLoading] = useState(false);
+
+  const [selectedFile, setSelectedFile] = useState<FileItem | null>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [search, setSearch] = useState('');
+  const [form] = Form.useForm();
+  const [renameForm] = Form.useForm();
+  const [permForm] = Form.useForm();
+  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
+  const [lastSelectedKey, setLastSelectedKey] = useState<React.Key | null>(null);
+  const [batchAction, setBatchAction] = useState<string>('');
+  const [clipboard, setClipboard] = useState<{ action: 'copy' | 'cut'; items: FileItem[] } | null>(null);
+  const [contextMenuState, setContextMenuState] = useState<{ visible: boolean; x: number; y: number; isContainer?: boolean } | null>(null);
+
+  const [isEditingPath, setIsEditingPath] = useState(false);
+  const [pathInput, setPathInput] = useState('/');
+
+  const currentParentId = crumbs[crumbs.length - 1]?.id ?? null;
+  const currentPathStr = crumbs.length <= 1 ? '/' : '/' + crumbs.slice(1).map(c => c.name).join('/');
+
+  const loadFiles = useCallback(async (parentId: string | null = currentParentId) => {
+    setLoading(true);
+    try {
+      const res = await filesApi.list(parentId, true);
+      const list = Array.isArray(res.data?.data) ? res.data.data.map(mapNode) : [];
+      setFiles(list);
+    } catch (err) {
+      console.error('Failed to load files:', err);
+      message.error('Không thể tải danh sách tệp tin');
+    } finally {
+      setLoading(false);
+    }
+  }, [currentParentId]);
+
+  useEffect(() => {
+    loadFiles(currentParentId);
+    setSelectedRowKeys([]);
+    setSelectedFile(null);
+    setLastSelectedKey(null);
+  }, [currentParentId, loadFiles]);
 
   const formatName = (name: string, type: 'dir' | 'file') => {
     if (type === 'dir' || showExtensions) return name;
@@ -120,33 +150,7 @@ const Files: React.FC = () => {
       { key: 'extensions', label: <span>{showExtensions ? <CheckOutlined style={{ marginRight: 8 }} /> : <span style={{ width: 22, display: 'inline-block' }} />}{t('files.menuExtensions')}</span>, onClick: () => setShowExtensions(!showExtensions) }
     ]
   };
-  const [fs, setFs] = useState<Record<string, FileItem[]>>(mockFileSystem);
-  const [open, setOpen] = useState(false);
-  const [renameOpen, setRenameOpen] = useState(false);
-  const [permOpen, setPermOpen] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
-  const [selectedFile, setSelectedFile] = useState<FileItem | null>(null);
-  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
-  const [search, setSearch] = useState('');
-  const [form] = Form.useForm();
-  const [renameForm] = Form.useForm();
-  const [permForm] = Form.useForm();
-  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  const [batchAction, setBatchAction] = useState<string>('');
-  const [clipboard, setClipboard] = useState<{ action: 'copy' | 'cut'; items: FileItem[] } | null>(null);
-  const [contextMenuState, setContextMenuState] = useState<{ visible: boolean, x: number, y: number, isContainer?: boolean } | null>(null);
-  const [deleteConfirmKey, setDeleteConfirmKey] = useState<string | null>(null);
-  const [tooltipOpenKey, setTooltipOpenKey] = useState<string | null>(null);
 
-  const [isEditingPath, setIsEditingPath] = useState(false);
-  const [pathInput, setPathInput] = useState('');
-  const [recentPaths, setRecentPaths] = useState<string[]>(() => {
-    const saved = localStorage.getItem('kpanel_recent_paths');
-    return saved ? JSON.parse(saved) : ['/', '/var/www', '/etc/nginx'];
-  });
-
-  // Update invisible bound div: top=thead top, bottom=win11-main bottom
   useEffect(() => {
     if (!boundEl) return;
     const mainEl = document.querySelector('.win11-main');
@@ -155,7 +159,6 @@ const Files: React.FC = () => {
       if (!thead || !mainEl) return;
       const theadRect = thead.getBoundingClientRect();
       const mainRect = mainEl.getBoundingClientRect();
-      // selection top boundary must not go above the table header's bottom
       const top = Math.max(theadRect.bottom, mainRect.top);
       boundEl.style.top = `${top}px`;
       boundEl.style.left = `${mainRect.left}px`;
@@ -164,32 +167,12 @@ const Files: React.FC = () => {
     };
     update();
     window.addEventListener('resize', update);
-    if (mainEl) {
-      mainEl.addEventListener('scroll', update);
-    }
+    if (mainEl) mainEl.addEventListener('scroll', update);
     return () => {
       window.removeEventListener('resize', update);
-      if (mainEl) {
-        mainEl.removeEventListener('scroll', update);
-      }
+      if (mainEl) mainEl.removeEventListener('scroll', update);
     };
   }, [boundEl, viewMode]);
-
-
-  const handlePathInputSubmit = (val: string) => {
-    let cleanPath = val.trim();
-    if (!cleanPath.startsWith('/')) cleanPath = '/' + cleanPath;
-    if (cleanPath.endsWith('/') && cleanPath !== '/') cleanPath = cleanPath.slice(0, -1);
-
-    const parts = cleanPath === '/' ? ['Root'] : ['Root', ...cleanPath.split('/').filter(Boolean)];
-
-    const newRecent = [cleanPath, ...recentPaths.filter(p => p !== cleanPath)].slice(0, 10);
-    setRecentPaths(newRecent);
-    localStorage.setItem('kpanel_recent_paths', JSON.stringify(newRecent));
-
-    setPath(parts);
-    setIsEditingPath(false);
-  };
 
   useEffect(() => {
     const closeContextMenu = () => setContextMenuState(null);
@@ -202,8 +185,6 @@ const Files: React.FC = () => {
       if (isDraggingRef.current) return;
       const target = e.target as HTMLElement;
       if (!target) return;
-
-      // Exclude interactive containers from deselecting items
       if (
         target.closest('.ant-table-row') ||
         target.closest('.win11-grid-item') ||
@@ -214,6 +195,7 @@ const Files: React.FC = () => {
         target.closest('.ant-popover') ||
         target.closest('.ant-tooltip') ||
         target.closest('.ant-dropdown') ||
+        target.closest('.custom-dropdown-menu') ||
         target.closest('.ant-select') ||
         target.closest('.ant-select-dropdown') ||
         target.closest('.ant-checkbox-wrapper') ||
@@ -222,51 +204,81 @@ const Files: React.FC = () => {
       ) {
         return;
       }
-
-      // Check if click was on the scrollbar of win11-main
-      const mainEl = document.querySelector('.win11-main');
-      if (mainEl) {
-        const rect = mainEl.getBoundingClientRect();
-        const isClickOnScrollbar = e.clientX > rect.left + mainEl.clientWidth ||
-                                   e.clientY > rect.top + mainEl.clientHeight;
-        if (isClickOnScrollbar && mainEl.contains(target)) return;
-      }
-
       setSelectedRowKeys([]);
+      setSelectedFile(null);
       setLastSelectedKey(null);
     };
-
     window.addEventListener('mousedown', handleGlobalClick);
     return () => window.removeEventListener('mousedown', handleGlobalClick);
   }, []);
 
-  const getCurrentPathString = () => path.length <= 1 ? '/' : '/' + path.slice(1).join('/');
-  const currentPathStr = getCurrentPathString();
-  const currentFiles = (fs[currentPathStr] || []).filter(f => !search || f.name.toLowerCase().includes(search.toLowerCase()));
+  const currentFiles = files.filter(f => !search || f.name.toLowerCase().includes(search.toLowerCase()));
 
-  const [lastSelectedKey, setLastSelectedKey] = useState<React.Key | null>(null);
+  const navigateToFolder = (dir: FileItem) => {
+    setForwardStack([]);
+    setCrumbs(prev => [...prev, { id: dir.id, name: dir.name }]);
+  };
+
+  const handleBreadcrumbClick = (index: number) => {
+    if (index === crumbs.length - 1) return;
+    setForwardStack(prev => [crumbs, ...prev]);
+    setCrumbs(prev => prev.slice(0, index + 1));
+  };
+
+  const handleGoBack = () => {
+    if (crumbs.length <= 1) return;
+    setForwardStack(prev => [crumbs, ...prev]);
+    setCrumbs(prev => prev.slice(0, -1));
+  };
+
+  const handleGoForward = () => {
+    if (forwardStack.length === 0) return;
+    const [next, ...rest] = forwardStack;
+    setForwardStack(rest);
+    setCrumbs(next);
+  };
+
+  const handlePathInputSubmit = async (val: string) => {
+    const clean = val.trim();
+    setIsEditingPath(false);
+    if (!clean || clean === '/') {
+      setCrumbs([{ id: null, name: 'Root' }]);
+      return;
+    }
+    const parts = clean.split('/').filter(Boolean);
+    const nextCrumbs: PathCrumb[] = [{ id: null, name: 'Root' }];
+    let pid: string | null = null;
+    for (const part of parts) {
+      try {
+        const res = await filesApi.list(pid, true);
+        const match = (res.data?.data || []).find(n => n.type === 'dir' && n.name === part);
+        if (!match) {
+          message.warning(`Không tìm thấy thư mục: ${clean}`);
+          return;
+        }
+        pid = match.id;
+        nextCrumbs.push({ id: match.id, name: match.name });
+      } catch {
+        message.error('Không thể điều hướng đường dẫn');
+        return;
+      }
+    }
+    setForwardStack([]);
+    setCrumbs(nextCrumbs);
+  };
 
   const handleRowClick = (e: React.MouseEvent, record: FileItem) => {
     const { ctrlKey, metaKey, shiftKey } = e;
-
     if (shiftKey && lastSelectedKey) {
       const nodes = document.querySelectorAll('.win11-main .ant-table-row, .win11-main .win11-grid-item');
       const keysInView = Array.from(nodes).map(el => (el as HTMLElement).dataset.rowKey || (el as HTMLElement).dataset.key).filter(Boolean) as string[];
-
       const startIndex = keysInView.indexOf(String(lastSelectedKey));
       const endIndex = keysInView.indexOf(String(record.key));
-
       if (startIndex !== -1 && endIndex !== -1) {
         const min = Math.min(startIndex, endIndex);
         const max = Math.max(startIndex, endIndex);
         const rangeKeys = keysInView.slice(min, max + 1);
-
-        if (ctrlKey || metaKey) {
-          const newKeys = new Set([...selectedRowKeys, ...rangeKeys]);
-          setSelectedRowKeys(Array.from(newKeys));
-        } else {
-          setSelectedRowKeys(rangeKeys);
-        }
+        setSelectedRowKeys(ctrlKey || metaKey ? Array.from(new Set([...selectedRowKeys, ...rangeKeys])) : rangeKeys);
       }
       return;
     }
@@ -280,81 +292,182 @@ const Files: React.FC = () => {
     } else {
       setSelectedRowKeys([record.key]);
     }
+    setSelectedFile(record);
     setLastSelectedKey(record.key);
   };
 
-  const handleNavigate = (dirName: string) => setPath(prev => [...prev, dirName]);
-  const handleBreadcrumbClick = (index: number) => setPath(prev => prev.slice(0, index + 1));
-  const handleGoBack = () => { if (path.length > 1) setPath(prev => prev.slice(0, -1)); };
-
-  const handleDelete = (key: string) => {
-    setFs(prev => ({ ...prev, [currentPathStr]: (prev[currentPathStr] || []).filter(item => item.key !== key) }));
-    message.success(t('files.msgSuccessDelete'));
+  const getTargetItems = (explicit?: FileItem | null): FileItem[] => {
+    if (selectedRowKeys.length > 0 && (!explicit || selectedRowKeys.includes(explicit.key))) {
+      return selectedRowKeys.map(k => files.find(f => f.key === k)!).filter(Boolean);
+    }
+    if (explicit) return [explicit];
+    if (selectedFile) return [selectedFile];
+    return [];
   };
 
-  const handleDeleteBatch = () => {
+  const handleDelete = async (id: string) => {
+    try {
+      await filesApi.remove(id);
+      setSelectedRowKeys(prev => prev.filter(k => k !== id));
+      if (selectedFile?.id === id) setSelectedFile(null);
+      message.success(t('files.msgSuccessDelete'));
+      await loadFiles(currentParentId);
+    } catch {
+      message.error('Không thể xóa mục này');
+    }
+  };
+
+  const handleDeleteBatch = async () => {
     if (!selectedRowKeys.length) return;
-    setFs(prev => ({ ...prev, [currentPathStr]: (prev[currentPathStr] || []).filter(item => !selectedRowKeys.includes(item.key)) }));
-    message.success(t('files.msgSuccessDeleteBatch').replace('{count}', String(selectedRowKeys.length)));
-    setSelectedRowKeys([]);
+    try {
+      await Promise.all(selectedRowKeys.map(k => filesApi.remove(String(k))));
+      message.success(t('files.msgSuccessDeleteBatch').replace('{count}', String(selectedRowKeys.length)));
+      setSelectedRowKeys([]);
+      setSelectedFile(null);
+      await loadFiles(currentParentId);
+    } catch {
+      message.error('Xóa hàng loạt thất bại');
+    }
   };
 
-  const handleDownload = (name: string) => {
-    message.loading({ content: t('files.msgLoadingDownload').replace('{name}', name), key: 'dl_file' });
-    setTimeout(() => message.success({ content: t('files.msgSuccessDownload').replace('{name}', name), key: 'dl_file', duration: 2 }), 1000);
+  const handleDownload = async (file: FileItem) => {
+    if (file.type === 'dir') return;
+    message.loading({ content: t('files.msgLoadingDownload').replace('{name}', file.name), key: 'dl_file' });
+    try {
+      const res = await filesApi.download(file.id);
+      const blob = res.data instanceof Blob ? res.data : new Blob([res.data]);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      message.success({ content: t('files.msgSuccessDownload').replace('{name}', file.name), key: 'dl_file', duration: 2 });
+    } catch {
+      message.error({ content: 'Tải xuống thất bại', key: 'dl_file' });
+    }
   };
 
-  const handleUpload = () => {
-    form.validateFields().then(values => {
-      const newItem: FileItem = { key: String(Date.now()), name: values.name, type: values.type, size: values.type === 'file' ? '12.4 KB' : '—', modified: new Date().toLocaleString(), owner: 'kpanel', group: 'kpanel', permission: values.type === 'dir' ? '755' : '644', mime: 'application/octet-stream' };
-      setFs(prev => ({ ...prev, [currentPathStr]: [...(prev[currentPathStr] || []), newItem] }));
-      message.success(values.type === 'file' ? t('files.msgSuccessCreateFile') : t('files.msgSuccessCreateDir'));
-      form.resetFields(); setOpen(false);
-    });
+  const handleCreateNew = async () => {
+    try {
+      const values = await form.validateFields();
+      const name = String(values.name || '').trim();
+      if (!name) return;
+      if (values.type === 'dir') {
+        await filesApi.createFolder(name, currentParentId);
+        message.success(t('files.msgSuccessCreateDir'));
+      } else {
+        await filesApi.upload(new Blob([''], { type: 'text/plain' }), name, currentParentId);
+        message.success(t('files.msgSuccessCreateFile'));
+      }
+      form.resetFields();
+      setOpen(false);
+      await loadFiles(currentParentId);
+    } catch (err: any) {
+      if (err?.errorFields) return;
+      message.error(err?.response?.data?.error || 'Không thể tạo mới');
+    }
   };
 
-  const handleRename = () => {
-    renameForm.validateFields().then(values => {
+  const handleRename = async () => {
+    try {
+      const values = await renameForm.validateFields();
       if (!selectedFile) return;
-      setFs(prev => ({
-        ...prev,
-        [currentPathStr]: (prev[currentPathStr] || []).map(f => f.key === selectedFile.key ? { ...f, name: values.newName } : f),
-      }));
+      await filesApi.update(selectedFile.id, values.newName.trim());
       message.success(t('files.msgSuccessRename'));
       setRenameOpen(false);
-    });
+      await loadFiles(currentParentId);
+    } catch (err: any) {
+      if (err?.errorFields) return;
+      message.error(err?.response?.data?.error || 'Đổi tên thất bại');
+    }
   };
 
-  const handlePermission = () => {
-    permForm.validateFields().then(values => {
+  const handlePermission = async () => {
+    try {
+      const values = await permForm.validateFields();
       if (!selectedFile) return;
-      setFs(prev => ({
-        ...prev,
-        [currentPathStr]: (prev[currentPathStr] || []).map(f => f.key === selectedFile.key ? { ...f, permission: values.permission, owner: values.owner, group: values.group } : f),
-      }));
+      await api.patch(`/files/${selectedFile.id}`, {
+        permission: values.permission,
+        owner: values.owner,
+        group: values.group,
+      });
       message.success(t('files.msgSuccessPermission'));
       setPermOpen(false);
-    });
+      await loadFiles(currentParentId);
+    } catch (err: any) {
+      if (err?.errorFields) return;
+      message.error('Cập nhật quyền thất bại');
+    }
   };
 
-  const handleCompress = () => {
-    if (!selectedRowKeys.length && !selectedFile) { message.warning(t('files.msgSelectAtLeastOne')); return; }
+  const handleCompress = async (explicit?: FileItem | null) => {
+    const items = getTargetItems(explicit);
+    if (!items.length) {
+      message.warning(t('files.msgSelectAtLeastOne'));
+      return;
+    }
     message.loading({ content: t('files.msgLoadingCompress'), key: 'compress' });
-    setTimeout(() => message.success({ content: t('files.msgSuccessCompress'), key: 'compress', duration: 2 }), 1500);
+    try {
+      await api.patch('/files/batch', {
+        action: 'compress',
+        itemIds: items.map(i => i.id),
+        parentId: currentParentId,
+      });
+      message.success({ content: t('files.msgSuccessCompress'), key: 'compress', duration: 2 });
+      await loadFiles(currentParentId);
+    } catch {
+      message.error({ content: 'Nén tệp thất bại', key: 'compress' });
+    }
   };
 
-  const handleExtract = () => {
-    if (!selectedFile) return;
-    message.loading({ content: t('files.msgLoadingExtract').replace('{name}', selectedFile.name), key: 'extract' });
-    setTimeout(() => message.success({ content: t('files.msgSuccessExtract'), key: 'extract', duration: 2 }), 1500);
+  const handleExtract = async (explicit?: FileItem | null) => {
+    const target = explicit || selectedFile;
+    if (!target) return;
+    message.loading({ content: t('files.msgLoadingExtract').replace('{name}', target.name), key: 'extract' });
+    try {
+      await api.patch(`/files/${target.id}`, { action: 'extract' });
+      message.success({ content: t('files.msgSuccessExtract'), key: 'extract', duration: 2 });
+      await loadFiles(currentParentId);
+    } catch {
+      message.error({ content: 'Giải nén thất bại', key: 'extract' });
+    }
   };
 
-  const handleCopy = () => {
-    if (selectedRowKeys.length) { setClipboard({ action: 'copy', items: selectedRowKeys.map(k => currentFiles.find(f => f.key === k)!).filter(Boolean) }); message.success(t('files.msgClipboardCopied')); }
+  const handleCopy = (explicit?: FileItem | null) => {
+    const items = getTargetItems(explicit);
+    if (!items.length) return;
+    setClipboard({ action: 'copy', items });
+    message.success(t('files.msgClipboardCopied'));
   };
 
-  const handleCut = () => {
-    if (selectedRowKeys.length) { setClipboard({ action: 'cut', items: selectedRowKeys.map(k => currentFiles.find(f => f.key === k)!).filter(Boolean) }); message.success(t('files.msgClipboardCut')); }
+  const handleCut = (explicit?: FileItem | null) => {
+    const items = getTargetItems(explicit);
+    if (!items.length) return;
+    setClipboard({ action: 'cut', items });
+    message.success(t('files.msgClipboardCut'));
+  };
+
+  const handlePaste = async () => {
+    if (!clipboard || clipboard.items.length === 0) return;
+    try {
+      for (const item of clipboard.items) {
+        if (clipboard.action === 'copy') {
+          await api.patch(`/files/${item.id}`, { action: 'copy', targetParentId: currentParentId });
+        } else {
+          await api.patch(`/files/${item.id}`, { parentId: currentParentId });
+        }
+      }
+      if (clipboard.action === 'cut') {
+        setClipboard(null);
+      }
+      message.success(t('files.msgSuccessPaste'));
+      await loadFiles(currentParentId);
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || 'Dán tệp thất bại');
+    }
   };
 
   const handleExecuteBatch = () => {
@@ -372,21 +485,67 @@ const Files: React.FC = () => {
     else if (batchAction === 'delete') handleDeleteBatch();
   };
 
-  const handlePaste = () => {
-    if (!clipboard) return;
-    const newItems = clipboard.items.map(item => ({ ...item, key: String(Date.now()) + Math.random(), modified: new Date().toLocaleString() }));
-    setFs(prev => ({ ...prev, [currentPathStr]: [...(prev[currentPathStr] || []), ...newItems] }));
-    if (clipboard.action === 'cut') {
-      setFs(prev => ({ ...prev, [currentPathStr]: (prev[currentPathStr] || []).filter(f => !clipboard.items.find(c => c.key === f.key)) }));
-    }
-    setClipboard(null);
-    message.success(t('files.msgSuccessPaste'));
-  };
-
-  const handlePreview = (file: FileItem) => {
+  const handlePreview = async (file: FileItem) => {
     if (file.type === 'dir') return;
     setPreviewFile(file);
     setPreviewOpen(true);
+    setPreviewLoading(true);
+    setPreviewContent('');
+    try {
+      const res = await filesApi.download(file.id);
+      const blob = res.data instanceof Blob ? res.data : new Blob([res.data]);
+      const text = await blob.text();
+      setPreviewContent(text);
+    } catch {
+      message.error('Không thể đọc nội dung tệp');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleSavePreview = async () => {
+    if (!previewFile) return;
+    setSavingContent(true);
+    try {
+      const blob = new Blob([previewContent], { type: previewFile.mime || 'text/plain' });
+      await filesApi.updateContent(previewFile.id, blob);
+      message.success(t('files.msgSuccessSaveFile'));
+      setPreviewOpen(false);
+      await loadFiles(currentParentId);
+    } catch {
+      message.error('Lưu tệp thất bại');
+    } finally {
+      setSavingContent(false);
+    }
+  };
+
+  const handleOpenShare = async (file: FileItem) => {
+    setShareFile(file);
+    setShareOpen(true);
+    setShareLoading(true);
+    setShareData(null);
+    try {
+      const res = await filesApi.getShare(file.id);
+      setShareData(res.data?.share || null);
+    } catch {
+      message.error('Không thể tải thông tin chia sẻ');
+    } finally {
+      setShareLoading(false);
+    }
+  };
+
+  const handleUpdateShare = async (opts: { isActive?: boolean; regenerate?: boolean }) => {
+    if (!shareFile) return;
+    setShareLoading(true);
+    try {
+      const res = await filesApi.saveShare(shareFile.id, opts);
+      setShareData(res.data?.share || null);
+      message.success('Đã cập nhật liên kết chia sẻ');
+    } catch {
+      message.error('Cập nhật liên kết chia sẻ thất bại');
+    } finally {
+      setShareLoading(false);
+    }
   };
 
   const handleContextMenu = (e: React.MouseEvent, record: FileItem) => {
@@ -404,9 +563,12 @@ const Files: React.FC = () => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA' || open || renameOpen || permOpen || previewOpen) return;
+      if (
+        document.activeElement?.tagName === 'INPUT' ||
+        document.activeElement?.tagName === 'TEXTAREA' ||
+        open || renameOpen || permOpen || previewOpen || shareOpen
+      ) return;
       const cmdOrCtrl = navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? e.metaKey : e.ctrlKey;
-
       if (cmdOrCtrl && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         setSelectedRowKeys(currentFiles.map(f => f.key));
@@ -422,68 +584,108 @@ const Files: React.FC = () => {
       } else if (e.key === 'Delete') {
         e.preventDefault();
         if (selectedRowKeys.length) {
-          Modal.confirm({ title: t('files.msgDeleteBatchConfirm').replace('{count}', String(selectedRowKeys.length)), onOk: handleDeleteBatch, okText: t('common.yes'), cancelText: t('common.no'), okButtonProps: { danger: true } });
+          Modal.confirm({
+            title: t('files.msgDeleteBatchConfirm').replace('{count}', String(selectedRowKeys.length)),
+            onOk: handleDeleteBatch,
+            okText: t('common.yes'),
+            cancelText: t('common.no'),
+            okButtonProps: { danger: true },
+          });
         } else if (selectedFile) {
-          Modal.confirm({ title: t('files.msgDeleteSingleConfirm').replace('{name}', selectedFile.name), onOk: () => handleDelete(selectedFile.key), okText: t('common.yes'), cancelText: t('common.no'), okButtonProps: { danger: true } });
+          Modal.confirm({
+            title: t('files.msgDeleteSingleConfirm').replace('{name}', selectedFile.name),
+            onOk: () => handleDelete(selectedFile.id),
+            okText: t('common.yes'),
+            cancelText: t('common.no'),
+            okButtonProps: { danger: true },
+          });
         }
       } else if (e.key === 'F2') {
         e.preventDefault();
         const item = selectedFile || currentFiles.find(f => f.key === selectedRowKeys[0]);
-        if (item && selectedRowKeys.length <= 1) { setSelectedFile(item); renameForm.setFieldsValue({ newName: item.name }); setRenameOpen(true); }
+        if (item && selectedRowKeys.length <= 1) {
+          setSelectedFile(item);
+          renameForm.setFieldsValue({ newName: item.name });
+          setRenameOpen(true);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
 
+  const uploadProps: UploadProps = {
+    beforeUpload: async (file) => {
+      try {
+        await filesApi.upload(file, file.name, currentParentId);
+        message.success(t('files.msgSuccessUpload').replace('{name}', file.name));
+        await loadFiles(currentParentId);
+      } catch {
+        message.error('Tải tệp lên thất bại');
+      }
+      return false;
+    },
+    showUploadList: false,
+  };
+
+  const hasSelection = selectedRowKeys.length > 0 || !!selectedFile;
+  const canRename = selectedRowKeys.length === 1 || (selectedRowKeys.length === 0 && !!selectedFile);
+
   const columns = [
     {
-      title: t('files.columnName'), dataIndex: 'name', key: 'name', render: (v: string, r: FileItem) => (
+      title: t('files.columnName'), dataIndex: 'name', key: 'name',
+      render: (v: string, r: FileItem) => (
         <Space style={{ cursor: 'default' }} onContextMenu={(e) => handleContextMenu(e, r)}>
           {r.type === 'dir' ? <FolderOutlined style={{ color: '#FF9800', fontSize: 16 }} /> : <FileOutlined style={{ color: '#999', fontSize: 16 }} />}
           <Text style={{ color: r.type === 'dir' ? '#009688' : '#333', fontWeight: r.type === 'dir' ? 600 : 400 }}>{formatName(v, r.type)}</Text>
         </Space>
-      ), sorter: (a: FileItem, b: FileItem) => a.name.localeCompare(b.name)
+      ),
+      sorter: (a: FileItem, b: FileItem) => a.name.localeCompare(b.name),
     },
-    { title: t('files.columnType'), dataIndex: 'type', key: 'type', render: (v: string) => <Tag color={v === 'dir' ? 'orange' : 'default'} style={{ borderRadius: 4 }}>{v === 'dir' ? t('files.typeDir') : t('files.typeFile')}</Tag> },
-    { title: t('files.columnSize'), dataIndex: 'size', key: 'size', sorter: (a: FileItem, b: FileItem) => parseInt(a.size) - parseInt(b.size) || 0 },
+    {
+      title: t('files.columnType'), dataIndex: 'type', key: 'type',
+      render: (v: string) => <Tag color={v === 'dir' ? 'orange' : 'default'} style={{ borderRadius: 4 }}>{v === 'dir' ? t('files.typeDir') : t('files.typeFile')}</Tag>,
+    },
+    {
+      title: t('files.columnSize'), dataIndex: 'size', key: 'size',
+      sorter: (a: FileItem, b: FileItem) => a.sizeBytes - b.sizeBytes,
+    },
     { title: t('files.columnOwner'), dataIndex: 'owner', key: 'owner', render: (v: string) => <Text style={{ fontSize: 12 }}>{v}</Text> },
     { title: t('files.columnGroup'), dataIndex: 'group', key: 'group', render: (v: string) => <Text style={{ fontSize: 12 }}>{v}</Text> },
     { title: t('files.columnPermission'), dataIndex: 'permission', key: 'permission', render: (v: string) => <Text code style={{ fontSize: 12 }}>{v}</Text> },
     {
-      title: t('files.columnFormat'), dataIndex: 'mime', key: 'mime', render: (v: string, r: FileItem) => {
+      title: t('files.columnFormat'), dataIndex: 'mime', key: 'mime',
+      render: (_v: string, r: FileItem) => {
         if (r.type === 'dir') return <Text style={{ fontSize: 12, color: '#999' }}>File folder</Text>;
         const lastDot = r.name.lastIndexOf('.');
-        let typeStr = 'File';
-        if (lastDot >= 0 && r.name.length > lastDot + 1) {
-          typeStr = `${r.name.substring(lastDot + 1).toUpperCase()} File`;
-        }
+        const typeStr = lastDot >= 0 && r.name.length > lastDot + 1 ? `${r.name.substring(lastDot + 1).toUpperCase()} File` : 'File';
         return <Text style={{ fontSize: 12, color: '#999' }}>{typeStr}</Text>;
-      }
+      },
     },
     { title: t('files.columnModified'), dataIndex: 'modified', key: 'modified', sorter: (a: FileItem, b: FileItem) => a.modified.localeCompare(b.modified) },
     {
-      title: t('files.columnActions'), key: 'actions', width: 280,
+      title: t('files.columnActions'), key: 'actions', width: 220,
       render: (_: any, r: FileItem) => (
         <Space size="small">
           <Dropdown menu={{
             items: [
-              { key: 'preview', icon: <EyeOutlined />, label: t('files.preview'), onClick: () => handlePreview(r) },
+              r.type === 'file' ? { key: 'preview', icon: <EyeOutlined />, label: t('files.preview'), onClick: () => handlePreview(r) } : null,
               { key: 'rename', icon: <EditOutlined />, label: t('files.rename'), onClick: () => { setSelectedFile(r); renameForm.setFieldsValue({ newName: r.name }); setRenameOpen(true); } },
-              { key: 'copy', icon: <CopyOutlined />, label: t('files.copy'), onClick: handleCopy },
-              { key: 'cut', icon: <ScissorOutlined />, label: t('files.cut'), onClick: handleCut },
-              { key: 'compress', icon: <FileZipOutlined />, label: t('files.compress'), onClick: () => { setSelectedFile(r); handleCompress(); } },
-              r.name.endsWith('.zip') ? { key: 'extract', icon: <UnlockOutlined />, label: t('files.extract'), onClick: () => { setSelectedFile(r); handleExtract(); } } : null,
+              { key: 'copy', icon: <CopyOutlined />, label: t('files.copy'), onClick: () => handleCopy(r) },
+              { key: 'cut', icon: <ScissorOutlined />, label: t('files.cut'), onClick: () => handleCut(r) },
+              { key: 'compress', icon: <FileZipOutlined />, label: t('files.compress'), onClick: () => handleCompress(r) },
+              isArchiveName(r.name) ? { key: 'extract', icon: <UnlockOutlined />, label: t('files.extract'), onClick: () => handleExtract(r) } : null,
               { key: 'permission', icon: <InfoCircleOutlined />, label: t('files.modalPermTitle'), onClick: () => { setSelectedFile(r); permForm.setFieldsValue({ permission: r.permission, owner: r.owner, group: r.group }); setPermOpen(true); } },
-              { key: 'download', icon: <DownloadOutlined />, label: t('files.download'), onClick: () => handleDownload(r.name), disabled: r.type === 'dir' },
-            ].filter(Boolean) as any
+              r.type === 'file' ? { key: 'share', icon: <ShareAltOutlined />, label: 'Chia sẻ', onClick: () => handleOpenShare(r) } : null,
+              { key: 'download', icon: <DownloadOutlined />, label: t('files.download'), onClick: () => handleDownload(r), disabled: r.type === 'dir' },
+            ].filter(Boolean) as any,
           }}>
             <Button size="small">{t('common.action')} <span style={{ fontSize: 10 }}>▼</span></Button>
           </Dropdown>
           <Popconfirm
             title={t('files.msgDeleteSingleConfirm').replace('{name}', r.name)}
             placement="left"
-            onConfirm={() => handleDelete(r.key)}
+            onConfirm={() => handleDelete(r.id)}
             okText={t('common.yes')}
             cancelText={t('common.no')}
           >
@@ -496,62 +698,90 @@ const Files: React.FC = () => {
     },
   ];
 
-  const uploadProps: UploadProps = {
-    beforeUpload: (file) => {
-      const newItem: FileItem = { key: String(Date.now()), name: file.name, type: 'file', size: `${(file.size / 1024).toFixed(1)} KB`, modified: new Date().toLocaleString(), owner: 'kpanel', group: 'kpanel', permission: '644', mime: file.type || 'application/octet-stream' };
-      setFs(prev => ({ ...prev, [currentPathStr]: [...(prev[currentPathStr] || []), newItem] }));
-      message.success(t('files.msgSuccessUpload').replace('{name}', file.name));
-      return false;
-    },
-    showUploadList: false,
-  };
-
   return (
     <div className="win11-frame">
       {/* Command Bar */}
       <div className="win11-cmd-bar">
         <div className="win11-cmd-group">
-          <button className="win11-cmd-btn" onClick={() => { form.resetFields(); setOpen(true); }}><PlusOutlined style={{ color: '#0078d4' }} /> {t('files.new')}</button>
+          <button className="win11-cmd-btn" onClick={() => { form.resetFields(); form.setFieldsValue({ type: 'file' }); setOpen(true); }}>
+            <PlusOutlined style={{ color: '#0078d4' }} /> {t('files.new')}
+          </button>
+          <Upload {...uploadProps}>
+            <button type="button" className="win11-cmd-btn">
+              <UploadOutlined style={{ color: '#009688' }} /> Upload
+            </button>
+          </Upload>
         </div>
         <div className="win11-cmd-group">
-          <button className={`win11-cmd-btn ${!selectedRowKeys.length && !selectedFile ? 'disabled' : ''}`} onClick={handleCut}><ScissorOutlined /> {t('files.cut')}</button>
-          <button className={`win11-cmd-btn ${!selectedRowKeys.length && !selectedFile ? 'disabled' : ''}`} onClick={handleCopy}><CopyOutlined /> {t('files.copy')}</button>
-          <button className={`win11-cmd-btn ${!clipboard ? 'disabled' : ''}`} onClick={handlePaste}><SnippetsOutlined /> {t('files.paste')}</button>
+          <button className={`win11-cmd-btn ${!hasSelection ? 'disabled' : ''}`} disabled={!hasSelection} onClick={() => handleCut()}>
+            <ScissorOutlined /> {t('files.cut')}
+          </button>
+          <button className={`win11-cmd-btn ${!hasSelection ? 'disabled' : ''}`} disabled={!hasSelection} onClick={() => handleCopy()}>
+            <CopyOutlined /> {t('files.copy')}
+          </button>
+          <button className={`win11-cmd-btn ${!clipboard ? 'disabled' : ''}`} disabled={!clipboard} onClick={handlePaste}>
+            <SnippetsOutlined /> {t('files.paste')}
+          </button>
         </div>
         <div className="win11-cmd-group">
-          <button className={`win11-cmd-btn ${selectedRowKeys.length !== 1 && !selectedFile ? 'disabled' : ''}`} onClick={() => {
-            const item = selectedFile || currentFiles.find(f => f.key === selectedRowKeys[0]);
-            if (item) { setSelectedFile(item); renameForm.setFieldsValue({ newName: item.name }); setRenameOpen(true); }
-          }}><EditOutlined /> {t('files.rename')}</button>
-          <Popconfirm
-            title={selectedRowKeys.length > 0 ? t('files.msgDeleteBatchConfirm').replace('{count}', String(selectedRowKeys.length)) : t('files.msgDeleteSingleConfirm').replace('{name}', selectedFile?.name || '')}
-            description={t('files.msgDeleteBatchDesc')}
-            onConfirm={() => {
-              if (selectedRowKeys.length) handleDeleteBatch();
-              else if (selectedFile) handleDelete(selectedFile.key);
+          <button
+            className={`win11-cmd-btn ${!canRename ? 'disabled' : ''}`}
+            disabled={!canRename}
+            onClick={() => {
+              const item = currentFiles.find(f => f.key === selectedRowKeys[0]) || selectedFile;
+              if (item) {
+                setSelectedFile(item);
+                renameForm.setFieldsValue({ newName: item.name });
+                setRenameOpen(true);
+              }
             }}
-            okText={t('common.delete')}
-            cancelText={t('common.cancel')}
-            okButtonProps={{ danger: true, style: { color: 'black' } }}
-            disabled={!selectedRowKeys.length && !selectedFile}
           >
-            <button className={`win11-cmd-btn ${!selectedRowKeys.length && !selectedFile ? 'disabled' : ''}`}>
+            <EditOutlined /> {t('files.rename')}
+          </button>
+          {hasSelection ? (
+            <Popconfirm
+              title={selectedRowKeys.length > 0 ? t('files.msgDeleteBatchConfirm').replace('{count}', String(selectedRowKeys.length)) : t('files.msgDeleteSingleConfirm').replace('{name}', selectedFile?.name || '')}
+              description={t('files.msgDeleteBatchDesc')}
+              onConfirm={() => {
+                if (selectedRowKeys.length) handleDeleteBatch();
+                else if (selectedFile) handleDelete(selectedFile.id);
+              }}
+              okText={t('common.delete')}
+              cancelText={t('common.cancel')}
+              okButtonProps={{ danger: true }}
+            >
+              <button className="win11-cmd-btn">
+                <DeleteOutlined style={{ color: '#d13438' }} /> {t('files.delete')}
+              </button>
+            </Popconfirm>
+          ) : (
+            <button className="win11-cmd-btn disabled" disabled>
               <DeleteOutlined style={{ color: '#d13438' }} /> {t('files.delete')}
             </button>
-          </Popconfirm>
+          )}
+          <button className="win11-cmd-btn" onClick={() => loadFiles(currentParentId)}>
+            <ReloadOutlined /> {t('files.refresh')}
+          </button>
         </div>
         <div className="win11-cmd-group" style={{ borderRight: 'none', marginLeft: 'auto' }}>
           <Dropdown menu={viewMenuProps} trigger={['click']}>
             <button className="win11-cmd-btn"><EyeOutlined style={{ color: '#0078d4' }} /> {t('files.display')}</button>
           </Dropdown>
-          <Segmented options={[{ label: <><UnorderedListOutlined /> {t('files.viewModeList')}</>, value: 'list' }, { label: <><AppstoreOutlined /> {t('files.viewModeGrid')}</>, value: 'grid' }]} value={viewMode} onChange={(v) => setViewMode(v as 'list' | 'grid')} />
+          <Segmented
+            options={[
+              { label: <><UnorderedListOutlined /> {t('files.viewModeList')}</>, value: 'list' },
+              { label: <><AppstoreOutlined /> {t('files.viewModeGrid')}</>, value: 'grid' },
+            ]}
+            value={viewMode}
+            onChange={(v) => setViewMode(v as 'list' | 'grid')}
+          />
         </div>
       </div>
 
       {/* Address Bar */}
       <div className="win11-address-bar">
-        <button className="win11-nav-btn" onClick={handleGoBack} disabled={path.length <= 1}><ArrowLeftOutlined /></button>
-        <button className="win11-nav-btn" disabled><ArrowRightOutlined /></button>
+        <button className="win11-nav-btn" onClick={handleGoBack} disabled={crumbs.length <= 1}><ArrowLeftOutlined /></button>
+        <button className="win11-nav-btn" onClick={handleGoForward} disabled={forwardStack.length === 0}><ArrowRightOutlined /></button>
 
         <div
           className="win11-path-container"
@@ -565,64 +795,45 @@ const Files: React.FC = () => {
           {isEditingPath ? (
             <>
               <FolderOutlined style={{ color: '#FF9800', marginRight: 8 }} />
-              <AutoComplete
+              <input
                 autoFocus
                 value={pathInput}
-                options={recentPaths.map(p => ({ value: p }))}
-                onChange={setPathInput}
+                onChange={(e) => setPathInput(e.target.value)}
                 onBlur={() => setIsEditingPath(false)}
-                onSelect={handlePathInputSubmit}
-                style={{ width: '100%' }}
-              >
-                <Input autoFocus bordered={false} style={{ padding: '4px 0', background: 'transparent' }} onKeyDown={(e) => {
+                onKeyDown={(e) => {
                   if (e.key === 'Enter') handlePathInputSubmit(pathInput);
                   else if (e.key === 'Escape') setIsEditingPath(false);
-                }} />
-              </AutoComplete>
+                }}
+                style={{ width: '100%', border: 'none', outline: 'none', background: 'transparent', fontSize: 13 }}
+              />
             </>
           ) : (
             <>
               <FolderOutlined style={{ color: '#FF9800', marginRight: 8 }} />
               <div style={{ display: 'flex', alignItems: 'center', height: '100%' }}>
-                {path.map((p, i) => {
-                  const stepPathStr = i === 0 ? '/' : '/' + path.slice(1, i + 1).join('/');
-                  const subdirs = (fs[stepPathStr] || []).filter(f => f.type === 'dir');
-                  const menuItems = subdirs.map(d => ({
-                    key: d.name,
-                    label: d.name,
-                    onClick: (e: any) => {
-                      e.domEvent.stopPropagation();
-                      setPath([...path.slice(0, i + 1), d.name]);
-                    }
-                  }));
-
-                  return (
-                    <React.Fragment key={i}>
-                      <span
-                        className="win11-breadcrumb-item"
-                        onClick={(e) => { e.stopPropagation(); handleBreadcrumbClick(i); }}
-                      >
-                        {i === 0 ? 'Root' : p}
+                {crumbs.map((c, i) => (
+                  <React.Fragment key={c.id ?? 'root'}>
+                    <span
+                      className="win11-breadcrumb-item"
+                      onClick={(e) => { e.stopPropagation(); handleBreadcrumbClick(i); }}
+                    >
+                      {c.name}
+                    </span>
+                    {i < crumbs.length - 1 && (
+                      <span className="win11-breadcrumb-separator">
+                        <RightOutlined style={{ fontSize: 10 }} />
                       </span>
-                      {i < path.length - 1 || menuItems.length > 0 ? (
-                        <Dropdown menu={{ items: menuItems, style: { maxHeight: '300px', overflowY: 'auto' } }} trigger={['click']} disabled={menuItems.length === 0}>
-                          <span
-                            className="win11-breadcrumb-separator"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <RightOutlined style={{ fontSize: 10, strokeWidth: 4 }} />
-                          </span>
-                        </Dropdown>
-                      ) : null}
-                    </React.Fragment>
-                  );
-                })}
+                    )}
+                  </React.Fragment>
+                ))}
               </div>
-              {/* Flex spacer to allow clicking empty space to edit */}
-              <div style={{ flex: 1, height: '100%', cursor: 'text' }} onClick={() => {
-                setPathInput(currentPathStr);
-                setIsEditingPath(true);
-              }} />
+              <div
+                style={{ flex: 1, height: '100%', cursor: 'text' }}
+                onClick={() => {
+                  setPathInput(currentPathStr);
+                  setIsEditingPath(true);
+                }}
+              />
             </>
           )}
         </div>
@@ -630,7 +841,7 @@ const Files: React.FC = () => {
         <input
           type="text"
           className="win11-search-input"
-          placeholder={t('files.searchPlaceholder').replace('{path}', path[path.length - 1] || 'Root')}
+          placeholder={t('files.searchPlaceholder').replace('{path}', crumbs[crumbs.length - 1]?.name || 'Root')}
           value={search}
           onChange={e => setSearch(e.target.value)}
           style={{ paddingLeft: 8, outline: 'none' }}
@@ -639,25 +850,27 @@ const Files: React.FC = () => {
 
       {/* Main Area */}
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
-        {/* Content */}
         <div
           className="win11-main"
           onDragStart={(e) => e.preventDefault()}
           onContextMenu={handleContainerContextMenu}
         >
           {viewMode === 'grid' ? (
-            <div style={{ padding: '10px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(13, 1fr)', gap: '12px' }}>
+            <div style={{ padding: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '12px' }}>
                 {currentFiles.map(item => (
                   <div key={item.key}>
-                    <Card size="small" hoverable styles={{ body: { padding: '16px', textAlign: 'center' as const } }}
+                    <Card
+                      size="small"
+                      hoverable
+                      styles={{ body: { padding: '14px 10px', textAlign: 'center' as const } }}
                       className={`win11-grid-item ${selectedRowKeys.includes(item.key) ? 'selected' : ''}`}
                       data-key={item.key}
                       onMouseDown={(e) => {
-                        if (e.button !== 0) return; // Left click only
+                        if (e.button !== 0) return;
                         handleRowClick(e, item);
                       }}
-                      onDoubleClick={() => item.type === 'dir' ? handleNavigate(item.name) : handlePreview(item)}
+                      onDoubleClick={() => item.type === 'dir' ? navigateToFolder(item) : handlePreview(item)}
                       onContextMenu={(e) => handleContextMenu(e, item)}
                     >
                       {item.type === 'dir' ? <FolderOutlined style={{ fontSize: 32, color: '#FF9800' }} /> : <FileOutlined style={{ fontSize: 32, color: '#999' }} />}
@@ -669,54 +882,51 @@ const Files: React.FC = () => {
               </div>
             </div>
           ) : (
-            <>
-              <KTable
-                className="win11-table"
-                viewKeyPrefix={`files-${currentPathStr}`}
-                dataSource={currentFiles.filter(f => search ? f.name.toLowerCase().includes(search.toLowerCase()) : true)}
-                columns={columns}
-                pagination={false}
-                size="middle"
-                locale={{ emptyText: t('common.emptyFolder') }}
-                rowSelection={showCheckboxes ? { selectedRowKeys, onChange: setSelectedRowKeys, columnWidth: 24 } : undefined}
-                rowClassName={(record: FileItem) => selectedRowKeys.includes(record.key) ? 'ant-table-row-selected' : ''}
-                onRow={(record: FileItem) => ({
-                  onMouseDown: (e) => {
-                    if (e.button !== 0) return; // Left click only
-                    const target = e.target as HTMLElement;
-                    if (
-                      target.closest('.ant-checkbox-wrapper') ||
-                      target.closest('.ant-checkbox') ||
-                      target.closest('button') ||
-                      target.closest('.ant-dropdown') ||
-                      target.closest('.ant-table-selection-column')
-                    ) {
-                      return;
-                    }
-                    handleRowClick(e, record);
-                  },
-                  onDoubleClick: () => record.type === 'dir' ? handleNavigate(record.name) : handlePreview(record),
-                  onContextMenu: (e: React.MouseEvent) => handleContextMenu(e, record)
-                })}
-              />
-            </>
+            <KTable
+              className="win11-table"
+              viewKeyPrefix={`files-${currentPathStr}`}
+              dataSource={currentFiles}
+              columns={columns}
+              loading={loading}
+              pagination={false}
+              size="middle"
+              locale={{ emptyText: t('common.emptyFolder') }}
+              rowSelection={showCheckboxes ? { selectedRowKeys, onChange: setSelectedRowKeys, columnWidth: 24 } : undefined}
+              rowClassName={(record: FileItem) => selectedRowKeys.includes(record.key) ? 'ant-table-row-selected' : ''}
+              onRow={(record: FileItem) => ({
+                onMouseDown: (e) => {
+                  if (e.button !== 0) return;
+                  const target = e.target as HTMLElement;
+                  if (
+                    target.closest('.ant-checkbox-wrapper') ||
+                    target.closest('.ant-checkbox') ||
+                    target.closest('button') ||
+                    target.closest('.ant-dropdown') ||
+                    target.closest('.custom-dropdown-menu') ||
+                    target.closest('.ant-table-selection-column')
+                  ) {
+                    return;
+                  }
+                  handleRowClick(e, record);
+                },
+                onDoubleClick: () => record.type === 'dir' ? navigateToFolder(record) : handlePreview(record),
+                onContextMenu: (e: React.MouseEvent) => handleContextMenu(e, record),
+              })}
+            />
           )}
-          {/* Invisible bound div: top=thead top, bottom=win11-main bottom */}
-          <div
-            ref={setBoundEl}
-            style={{ position: 'fixed', pointerEvents: 'none', opacity: 0, zIndex: -1 }}
-          />
+
+          <div ref={setBoundEl} style={{ position: 'fixed', pointerEvents: 'none', opacity: 0, zIndex: -1 }} />
           <Selecto
-            dragContainer={".win11-main"}
-            boundContainer={viewMode === 'list' ? (boundEl ?? undefined) : ".win11-main"}
+            dragContainer=".win11-main"
+            boundContainer={viewMode === 'list' ? (boundEl ?? undefined) : '.win11-main'}
             dragCondition={(e) => {
               const target = e.inputEvent.target as HTMLElement;
-              // Do not start drag selection on table header, buttons, checkboxes, dropdowns or inputs
               if (
                 target.closest('.ant-table-thead') ||
                 target.closest('button') ||
                 target.closest('.ant-select') ||
                 target.closest('.ant-dropdown') ||
+                target.closest('.custom-dropdown-menu') ||
                 target.closest('.ant-checkbox-wrapper') ||
                 target.closest('.ant-table-selection-column') ||
                 target.closest('input')
@@ -733,48 +943,41 @@ const Files: React.FC = () => {
               getScrollPosition: () => {
                 const el = document.querySelector('.win11-main') as HTMLElement;
                 return [el?.scrollLeft ?? 0, el?.scrollTop ?? 0];
-              }
+              },
             }}
             onScroll={({ direction }) => {
               const el = document.querySelector('.win11-main') as HTMLElement;
               if (el) el.scrollBy(direction[0] * 10, direction[1] * 10);
             }}
-            selectableTargets={[".ant-table-row", ".win11-grid-item"]}
+            selectableTargets={['.ant-table-row', '.win11-grid-item']}
             hitRate={0}
             selectByClick={false}
             selectFromInside={true}
-            toggleContinueSelect={["shift"]}
+            toggleContinueSelect={['shift']}
             onDragStart={() => {
               isDraggingRef.current = false;
-              // Lock body & layout scroll so ONLY win11-main scrolls
               document.body.style.overflow = 'hidden';
               document.documentElement.style.overflow = 'hidden';
             }}
-            onDrag={() => {
-              isDraggingRef.current = true;
-            }}
+            onDrag={() => { isDraggingRef.current = true; }}
             onDragEnd={() => {
-              // Restore scroll
               document.body.style.overflow = '';
               document.documentElement.style.overflow = '';
-              setTimeout(() => {
-                isDraggingRef.current = false;
-              }, 100);
+              setTimeout(() => { isDraggingRef.current = false; }, 100);
             }}
             onSelect={(e) => {
               if (!isDraggingRef.current) return;
-              const keys = e.selected.map(el => {
-                if (el.classList.contains('win11-grid-item')) return el.getAttribute('data-key');
-                return el.getAttribute('data-row-key');
-              }).filter(Boolean) as React.Key[];
+              const keys = e.selected.map(el => (
+                el.classList.contains('win11-grid-item') ? el.getAttribute('data-key') : el.getAttribute('data-row-key')
+              )).filter(Boolean) as React.Key[];
               setSelectedRowKeys(keys);
             }}
           />
         </div>
       </div>
 
-      {/* Batch Actions Footer always at the bottom */}
-      <div className="win11-footer" style={{ padding: '12px 16px', borderTop: '1px solid #f0f0f0', display: 'flex', alignItems: 'center', background: '#ffffff', flexShrink: 0 }}>
+      {/* Batch Actions Footer */}
+      <div className="win11-footer" style={{ padding: '12px 16px', borderTop: '1px solid #f0f0f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#ffffff', flexShrink: 0 }}>
         <Space size={4}>
           <Checkbox
             style={{ marginLeft: 0, marginRight: 10 }}
@@ -786,20 +989,26 @@ const Files: React.FC = () => {
             size="small"
             value={batchAction || undefined}
             onChange={(val) => setBatchAction(val || '')}
-            style={{ width: 140 }}
+            style={{ width: 165 }}
             placeholder={t('files.batchPlaceholder')}
             options={[
               { value: 'copy', label: <Space><CopyOutlined /> {t('files.copy')}</Space> },
               { value: 'cut', label: <Space><ScissorOutlined /> {t('files.cut')}</Space> },
               { value: 'compress', label: <Space><FileZipOutlined /> {t('files.compress')}</Space> },
-              { value: 'delete', label: <Space><DeleteOutlined /> {t('files.delete')}</Space> }
+              { value: 'delete', label: <Space><DeleteOutlined /> {t('files.delete')}</Space> },
             ]}
           />
-          <Button size="small" type={batchAction && selectedRowKeys.length > 0 ? "primary" : "default"} onClick={handleExecuteBatch}>{t('files.batchExecute')}</Button>
+          <Button size="small" type={batchAction && selectedRowKeys.length > 0 ? 'primary' : 'default'} onClick={handleExecuteBatch}>
+            {t('files.batchExecute')}
+          </Button>
         </Space>
+        <Text style={{ fontSize: 12, color: '#64748b' }}>
+          {currentFiles.length} items{selectedRowKeys.length > 0 ? ` • ${selectedRowKeys.length} selected` : ''}
+        </Text>
       </div>
 
-      <Modal title={t('files.modalNewTitle')} open={open} onOk={handleUpload} onCancel={() => setOpen(false)} okText={t('files.new')} cancelText={t('common.cancel')}>
+      {/* New File/Folder Modal */}
+      <Modal title={t('files.modalNewTitle')} open={open} onOk={handleCreateNew} onCancel={() => setOpen(false)} okText={t('files.new')} cancelText={t('common.cancel')}>
         <Form form={form} layout="vertical" initialValues={{ type: 'file' }}>
           <Form.Item name="type" label={t('files.modalNewType')} rules={[{ required: true }]}>
             <Select options={[{ label: t('files.modalNewTypeFile'), value: 'file' }, { label: t('files.modalNewTypeDir'), value: 'dir' }]} />
@@ -810,6 +1019,7 @@ const Files: React.FC = () => {
         </Form>
       </Modal>
 
+      {/* Rename Modal */}
       <Modal title={t('files.modalRenameTitle')} open={renameOpen} onOk={handleRename} onCancel={() => setRenameOpen(false)} okText={t('common.save')} cancelText={t('common.cancel')}>
         <Form form={renameForm} layout="vertical">
           <Form.Item name="newName" label={t('files.modalRenameNewName')} rules={[{ required: true, message: t('files.validationNewNameRequired') }]}>
@@ -818,6 +1028,7 @@ const Files: React.FC = () => {
         </Form>
       </Modal>
 
+      {/* Permission Modal */}
       <Modal title={t('files.modalPermTitle')} open={permOpen} onOk={handlePermission} onCancel={() => setPermOpen(false)} okText={t('common.save')} cancelText={t('common.cancel')}>
         <Form form={permForm} layout="vertical">
           <Form.Item name="permission" label={`${t('files.columnPermission')} (ex: 755, 644)`}><Input placeholder="755" /></Form.Item>
@@ -825,14 +1036,16 @@ const Files: React.FC = () => {
           <Form.Item name="group" label={t('common.group')}><Input placeholder="www-data" /></Form.Item>
         </Form>
       </Modal>
-      <Modal 
+
+      {/* Preview / Editor Modal */}
+      <Modal
         title={<Space><FileOutlined style={{ color: '#1890ff' }} /> <Text strong>{previewFile?.name}</Text></Space>}
-        open={previewOpen} 
-        onCancel={() => setPreviewOpen(false)} 
+        open={previewOpen}
+        onCancel={() => setPreviewOpen(false)}
         footer={[
           <Button key="close" onClick={() => setPreviewOpen(false)}>{t('common.close')}</Button>,
-          <Button key="save" type="primary" icon={<SaveOutlined />} onClick={() => { message.success(t('files.msgSuccessSaveFile')); setPreviewOpen(false); }}>{t('common.saveChanges')}</Button>
-        ]} 
+          <Button key="save" type="primary" loading={savingContent} icon={<SaveOutlined />} onClick={handleSavePreview}>{t('common.saveChanges')}</Button>,
+        ]}
         width={900}
         style={{ top: 20 }}
       >
@@ -842,43 +1055,100 @@ const Files: React.FC = () => {
               <div style={{ display: 'flex', background: '#2d2d2d', padding: '6px 16px', borderTopLeftRadius: 8, borderTopRightRadius: 8, color: '#9cdcfe', fontSize: 13, fontFamily: 'Consolas, Monaco, monospace' }}>
                 {previewFile.name}
               </div>
-              <textarea 
-                style={{ flex: 1, padding: 16, border: 'none', outline: 'none', resize: 'none', fontFamily: 'Consolas, Monaco, monospace', fontSize: 14, lineHeight: '1.6', color: '#d4d4d4', background: '#1e1e1e', borderBottomLeftRadius: 8, borderBottomRightRadius: 8 }}
-                defaultValue={
-                  previewFile.name.endsWith('.json') ? '{\n  "name": "Kpanel",\n  "version": "1.0.0",\n  "description": "Premium Control Panel"\n}' :
-                  previewFile.name.endsWith('.js') ? 'console.log("Kpanel is awesome!");\n\nfunction startServer() {\n  // Start logic here\n  app.listen(3000);\n}' :
-                  previewFile.name.endsWith('.css') ? 'body {\n  background-color: #f0f2f5;\n  font-family: Inter, sans-serif;\n}' :
-                  previewFile.name.endsWith('.html') ? '<!DOCTYPE html>\n<html>\n<head>\n  <title>Kpanel Sandbox</title>\n</head>\n<body>\n  <h1>Hello from Kpanel Sandbox!</h1>\n</body>\n</html>' :
-                  '// Script content here\n\nconsole.log("Running script...");'
-                }
-              />
+              {previewLoading ? (
+                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Spin />
+                </div>
+              ) : (
+                <textarea
+                  key={previewFile.id}
+                  style={{ flex: 1, padding: 16, border: 'none', outline: 'none', resize: 'none', fontFamily: 'Consolas, Monaco, monospace', fontSize: 14, lineHeight: '1.6', color: '#d4d4d4', background: '#1e1e1e', borderBottomLeftRadius: 8, borderBottomRightRadius: 8 }}
+                  value={previewContent}
+                  onChange={(e) => setPreviewContent(e.target.value)}
+                />
+              )}
             </div>
           </div>
         )}
       </Modal>
 
+      {/* Share Modal */}
+      <Modal
+        title={<Space><ShareAltOutlined style={{ color: '#009688' }} /> <Text strong>Chia sẻ: {shareFile?.name}</Text></Space>}
+        open={shareOpen}
+        onCancel={() => setShareOpen(false)}
+        footer={[
+          <Button key="close" onClick={() => setShareOpen(false)}>{t('common.close')}</Button>,
+        ]}
+      >
+        <Spin spinning={shareLoading}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text>Kích hoạt liên kết chia sẻ công khai</Text>
+              <Switch
+                checked={!!shareData?.isActive}
+                onChange={(checked) => handleUpdateShare({ isActive: checked })}
+              />
+            </div>
+            {shareData && (
+              <>
+                <Input value={shareData.url} readOnly />
+                <Space>
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<CopyOutlined />}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(shareData.url);
+                      message.success('Đã sao chép liên kết');
+                    }}
+                  >
+                    Sao chép link
+                  </Button>
+                  <Button size="small" icon={<ReloadOutlined />} onClick={() => handleUpdateShare({ isActive: shareData.isActive, regenerate: true })}>
+                    Tạo lại token
+                  </Button>
+                </Space>
+              </>
+            )}
+          </div>
+        </Spin>
+      </Modal>
+
+      {/* Context Menu */}
       {contextMenuState?.visible && (contextMenuState.isContainer || selectedFile) && (
         <Dropdown
           key={`${contextMenuState.x}-${contextMenuState.y}-${contextMenuState.isContainer ? 'container' : 'file'}`}
           open={true}
           menu={{
             items: contextMenuState.isContainer ? [
-              { key: 'new', icon: <PlusOutlined />, label: t('files.new'), onClick: () => { form.resetFields(); setOpen(true); } },
+              { key: 'new', icon: <PlusOutlined />, label: t('files.new'), onClick: () => { form.resetFields(); form.setFieldsValue({ type: 'file' }); setOpen(true); } },
               { key: 'paste', icon: <SnippetsOutlined />, label: t('files.paste'), disabled: !clipboard, onClick: handlePaste },
               { type: 'divider' },
-              { key: 'refresh', icon: <ReloadOutlined />, label: t('files.refresh'), onClick: () => message.success(t('files.msgSuccessRefresh')) }
+              { key: 'refresh', icon: <ReloadOutlined />, label: t('files.refresh'), onClick: () => loadFiles(currentParentId) },
             ] : selectedFile ? [
-              { key: 'preview', icon: <EyeOutlined />, label: t('files.preview'), onClick: () => handlePreview(selectedFile) },
+              selectedFile.type === 'file' ? { key: 'preview', icon: <EyeOutlined />, label: t('files.preview'), onClick: () => handlePreview(selectedFile) } : null,
               { key: 'rename', icon: <EditOutlined />, label: t('files.rename'), onClick: () => { renameForm.setFieldsValue({ newName: selectedFile.name }); setRenameOpen(true); } },
-              { key: 'copy', icon: <CopyOutlined />, label: t('files.copy'), onClick: handleCopy },
-              { key: 'cut', icon: <ScissorOutlined />, label: t('files.cut'), onClick: handleCut },
-              { key: 'compress', icon: <FileZipOutlined />, label: t('files.compress'), onClick: handleCompress },
-              selectedFile.name.endsWith('.zip') ? { key: 'extract', icon: <UnlockOutlined />, label: t('files.extract'), onClick: handleExtract } : null,
+              { key: 'copy', icon: <CopyOutlined />, label: t('files.copy'), onClick: () => handleCopy(selectedFile) },
+              { key: 'cut', icon: <ScissorOutlined />, label: t('files.cut'), onClick: () => handleCut(selectedFile) },
+              { key: 'compress', icon: <FileZipOutlined />, label: t('files.compress'), onClick: () => handleCompress(selectedFile) },
+              isArchiveName(selectedFile.name) ? { key: 'extract', icon: <UnlockOutlined />, label: t('files.extract'), onClick: () => handleExtract(selectedFile) } : null,
               { key: 'permission', icon: <InfoCircleOutlined />, label: t('files.modalPermTitle'), onClick: () => { permForm.setFieldsValue({ permission: selectedFile.permission, owner: selectedFile.owner, group: selectedFile.group }); setPermOpen(true); } },
+              selectedFile.type === 'file' ? { key: 'share', icon: <ShareAltOutlined />, label: 'Chia sẻ', onClick: () => handleOpenShare(selectedFile) } : null,
               { type: 'divider' },
-              { key: 'download', icon: <DownloadOutlined />, label: t('files.download'), onClick: () => handleDownload(selectedFile.name), disabled: selectedFile.type === 'dir' },
-              { key: 'delete', icon: <DeleteOutlined />, danger: true, label: t('files.delete'), onClick: () => { Modal.confirm({ title: t('files.msgDeleteSingleConfirm').replace('{name}', selectedFile.name), onOk: () => handleDelete(selectedFile.key), okText: t('common.yes'), cancelText: t('common.no') }); } },
-            ].filter(Boolean) as any : []
+              { key: 'download', icon: <DownloadOutlined />, label: t('files.download'), onClick: () => handleDownload(selectedFile), disabled: selectedFile.type === 'dir' },
+              {
+                key: 'delete', icon: <DeleteOutlined />, danger: true, label: t('files.delete'),
+                onClick: () => {
+                  Modal.confirm({
+                    title: t('files.msgDeleteSingleConfirm').replace('{name}', selectedFile.name),
+                    onOk: () => handleDelete(selectedFile.id),
+                    okText: t('common.yes'),
+                    cancelText: t('common.no'),
+                  });
+                },
+              },
+            ].filter(Boolean) as any : [],
           }}
         >
           <div style={{ position: 'fixed', left: contextMenuState.x, top: contextMenuState.y, width: 1, height: 1, zIndex: 9999 }} />

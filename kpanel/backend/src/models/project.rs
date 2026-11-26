@@ -10,6 +10,11 @@ pub struct Project {
     pub name: String,
     #[serde(rename = "type")]
     pub project_type: String,
+    pub category: Option<String>,
+    #[serde(rename = "techDisplay")]
+    pub tech_display: Option<String>,
+    #[serde(rename = "deploymentMethod")]
+    pub deployment_method: Option<String>,
     pub server: Option<String>,
     pub domain: Option<String>,
     pub git: Option<String>,
@@ -31,7 +36,9 @@ pub struct Project {
     #[serde(rename = "documentRoot")]
     pub document_root: Option<String>,
     pub composer: Option<bool>,
+    #[serde(rename = "createdAt", alias = "created_at")]
     pub created_at: DateTime<Utc>,
+    #[serde(rename = "updatedAt", alias = "updated_at")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -40,6 +47,11 @@ pub struct CreateProjectDto {
     pub name: String,
     #[serde(rename = "type", default = "default_project_type")]
     pub project_type: String,
+    pub category: Option<String>,
+    #[serde(rename = "techDisplay")]
+    pub tech_display: Option<String>,
+    #[serde(rename = "deploymentMethod")]
+    pub deployment_method: Option<String>,
     pub server: Option<String>,
     pub domain: Option<String>,
     pub git: Option<String>,
@@ -72,6 +84,11 @@ pub struct UpdateProjectDto {
     pub name: Option<String>,
     #[serde(rename = "type")]
     pub project_type: Option<String>,
+    pub category: Option<String>,
+    #[serde(rename = "techDisplay")]
+    pub tech_display: Option<String>,
+    #[serde(rename = "deploymentMethod")]
+    pub deployment_method: Option<String>,
     pub server: Option<String>,
     pub domain: Option<String>,
     pub git: Option<String>,

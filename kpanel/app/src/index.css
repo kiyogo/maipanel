@@ -603,6 +603,24 @@ button:hover,
   margin-right: auto !important;
 }
 
+/* Left tabs transparent background */
+.ant-tabs-left .ant-tabs-tab,
+.ant-tabs-left .ant-tabs-tab-active,
+.ant-tabs-left .ant-tabs-tab:hover,
+.ant-tabs-left > .ant-tabs-nav .ant-tabs-tab,
+.ant-tabs-left > .ant-tabs-nav .ant-tabs-tab-active,
+.ant-tabs-left > .ant-tabs-nav .ant-tabs-tab:hover {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Hide all titles inside project settings modal */
+.project-settings-modal .ant-typography h5,
+.project-settings-modal h5.ant-typography,
+.project-settings-modal h5 {
+  display: none !important;
+}
+
 /* Adjust Select elements within pagination to 24px height */
 .transparent-table-card .ant-table-wrapper .ant-pagination-container .ant-select,
 .ant-pagination-container .ant-select {
@@ -1404,21 +1422,36 @@ td.ant-table-column-sort {
   color: #ff4d4f;
 }
 
-.ant-select-selection-item {
+.ant-select:not(.ant-select-multiple) .ant-select-selection-item {
+  display: block !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+
+.ant-select:not(.ant-select-multiple) .ant-select-selection-item:has(.ant-space) {
   display: flex !important;
   align-items: center;
-  overflow: hidden;
-  max-width: 100%;
 }
 
 .ant-select-selection-item .ant-space {
-  display: inline-flex !important;
-  max-width: calc(100% - 10px) !important;
-  overflow: hidden;
+  display: flex !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0;
+  align-items: center;
 }
 
 .ant-select-selection-item .ant-space-item {
-  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ant-select-selection-item .ant-space-item:first-child {
+  flex-shrink: 0;
 }
 
 .ant-select-selection-item .ant-space-item:last-child {
@@ -1670,6 +1703,18 @@ td.ant-table-column-sort {
 
 .ant-tabs-tab:first-child {
   padding-left: 0px !important;
+}
+
+.db-manager-tabs.ant-tabs {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+.db-manager-tabs .ant-tabs-nav {
+  margin: 0 !important;
+  padding: 0 !important;
 }
 
 .custom-dropdown-menu .ant-menu-item {
@@ -2081,26 +2126,26 @@ td.ant-table-column-sort {
 
   .ant-modal .custom-modal-close,
   .ant-modal .ant-modal-close {
-    top: 8px !important;
-    right: 8px !important;
+    top: 14px !important;
+    right: 14px !important;
   }
 
   .ant-modal-header {
-    padding: 8px 8px 0 8px !important;
+    padding: 16px 16px 0 16px !important;
     border-bottom: none !important;
   }
 
   .ant-modal-body {
-    padding: 8px !important;
+    padding: 16px !important;
     max-width: 100% !important;
     overflow-x: hidden !important;
   }
 
   .ant-modal-footer {
-    padding: 0 8px 8px 8px !important;
+    padding: 0 16px 16px 16px !important;
     justify-content: stretch !important;
     border-top: none !important;
-    gap: 8px !important;
+    gap: 10px !important;
   }
 
   .ant-modal-footer .ant-btn {
@@ -2452,4 +2497,22 @@ td.ant-table-column-sort {
   align-items: center !important;
   gap: 6px !important;
   margin-right: auto !important;
+}
+
+/* Left tabs transparent background */
+.ant-tabs-left .ant-tabs-tab,
+.ant-tabs-left .ant-tabs-tab-active,
+.ant-tabs-left .ant-tabs-tab:hover,
+.ant-tabs-left > .ant-tabs-nav .ant-tabs-tab,
+.ant-tabs-left > .ant-tabs-nav .ant-tabs-tab-active,
+.ant-tabs-left > .ant-tabs-nav .ant-tabs-tab:hover {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Hide all titles inside project settings modal */
+.project-settings-modal .ant-typography h5,
+.project-settings-modal h5.ant-typography,
+.project-settings-modal h5 {
+  display: none !important;
 }

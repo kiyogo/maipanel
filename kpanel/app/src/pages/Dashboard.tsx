@@ -17,12 +17,17 @@ const { Title, Text } = Typography;
 
 interface DashboardStats {
   servers: { total: number; online: number; offline: number; warning: number };
-  projects: { total: number; running: number };
-  databases: { total: number; online: number };
-  recentLogs: Array<{ id: string; level: string; message: string; createdAt: string }>;
+  projects: { total: number; running: number; stopped?: number; summary?: Record<string, number> };
+  databases: { total: number; online: number; summary?: Record<string, number> };
+  users?: { total: number; active: number };
+  recentLogs: Array<{ id: string; level: string; service?: string; message: string; createdAt: string }>;
 }
 
-interface ServerData { id: string; name: string; ip: string; region: string; status: string; cpu: number; ram: number; disk: number; os: string; }
+interface ServerData {
+  id: string; name: string; ip: string; region: string; status: string;
+  cpu: number; ram: number; disk: number; os: string;
+  gpu?: number; temperature?: string; uptime?: string; networkTraffic?: string; loadAverage?: string;
+}
 
 const Dashboard: React.FC = () => {
   const { t, language } = useLanguage();
@@ -76,23 +81,29 @@ const Dashboard: React.FC = () => {
   }
 
   const safeServers = Array.isArray(servers) ? servers : [];
-  const totalCpu = safeServers.filter(s => s.status === 'online').reduce((a, b) => a + (b.cpu || 0), 0);
-  const avgCpu = safeServers.filter(s => s.status === 'online').length ? Math.round(totalCpu / safeServers.filter(s => s.status === 'online').length) : 0;
-  const totalRam = safeServers.filter(s => s.status === 'online').reduce((a, b) => a + (b.ram || 0), 0);
-  const avgRam = safeServers.filter(s => s.status === 'online').length ? Math.round(totalRam / safeServers.filter(s => s.status === 'online').length) : 0;
-  const totalDisk = safeServers.reduce((a, b) => a + (b.disk || 0), 0);
-  const avgDisk = safeServers.length ? Math.round(totalDisk / safeServers.length) : 0;
-  const onlineCount = safeServers.filter(s => s.status === 'online').length;
+  const activeServers = safeServers.filter(s => s.status === 'online' || s.status === 'warning');
+  const onlineServers = safeServers.filter(s => s.status === 'online');
+  const onlineCount = onlineServers.length;
+  const avgCpu = onlineCount ? Math.round(onlineServers.reduce((a, b) => a + (b.cpu || 0), 0) / onlineCount) : 0;
+  const avgRam = onlineCount ? Math.round(onlineServers.reduce((a, b) => a + (b.ram || 0), 0) / onlineCount) : 0;
+  const avgDisk = safeServers.length ? Math.round(safeServers.reduce((a, b) => a + (b.disk || 0), 0) / safeServers.length) : 0;
+  const avgGpu = activeServers.length ? Math.round(activeServers.reduce((a, b) => a + (b.gpu || 0), 0) / activeServers.length) : 0;
+  const totalNetMbps = activeServers.reduce((sum, s) => sum + (parseFloat(s.networkTraffic || '0') || 0), 0);
+  const loadVals = activeServers.map(s => parseFloat(s.loadAverage || '')).filter(v => !Number.isNaN(v));
+  const avgLoad = loadVals.length ? (loadVals.reduce((a, b) => a + b, 0) / loadVals.length).toFixed(2) : '0.00';
+  const tempVals = activeServers.map(s => parseFloat(s.temperature || '')).filter(v => !Number.isNaN(v));
+  const avgTemp = tempVals.length ? Math.round(tempVals.reduce((a, b) => a + b, 0) / tempVals.length) : 0;
+  const primaryUptime = onlineServers.find(s => s.uptime && s.uptime !== '—')?.uptime || '—';
 
   const systemOverview = [
     { title: t('dashboard.cpuUsage'), value: `${avgCpu}%`, icon: <DashboardOutlined />, color: avgCpu > 70 ? '#F44336' : avgCpu > 50 ? '#FF9800' : '#009688', progress: avgCpu },
     { title: t('dashboard.ramUsage'), value: `${avgRam}%`, icon: <ThunderboltOutlined />, color: avgRam > 70 ? '#F44336' : avgRam > 50 ? '#FF9800' : '#009688', progress: avgRam },
     { title: t('dashboard.diskUsage'), value: `${avgDisk}%`, icon: <HddOutlined />, color: avgDisk > 70 ? '#F44336' : avgDisk > 50 ? '#FF9800' : '#009688', progress: avgDisk },
-    { title: t('dashboard.gpuUsage'), value: `${Math.floor(Math.random() * 30 + 10)}%`, icon: <ExperimentOutlined />, color: '#9C27B0', progress: Math.floor(Math.random() * 30 + 10) },
-    { title: t('dashboard.networkTraffic'), value: `${(Math.random() * 100).toFixed(1)} Mbps`, icon: <WifiOutlined />, color: '#2196F3' },
-    { title: t('dashboard.loadAverage'), value: `${(Math.random() * 4 + 0.5).toFixed(2)}`, icon: <RiseOutlined />, color: '#FF5722' },
-    { title: t('dashboard.systemTemp'), value: `${Math.floor(Math.random() * 20 + 40)}°C`, icon: <HeatMapOutlined />, color: '#795548' },
-    { title: t('dashboard.serverUptime'), value: `${Math.floor(Math.random() * 30 + 10)}d ${Math.floor(Math.random() * 24)}h`, icon: <ClockCircleOutlined />, color: '#607D8B' },
+    { title: t('dashboard.gpuUsage'), value: `${avgGpu}%`, icon: <ExperimentOutlined />, color: '#9C27B0', progress: avgGpu },
+    { title: t('dashboard.networkTraffic'), value: `${totalNetMbps.toFixed(1)} Mbps`, icon: <WifiOutlined />, color: '#2196F3' },
+    { title: t('dashboard.loadAverage'), value: avgLoad, icon: <RiseOutlined />, color: '#FF5722' },
+    { title: t('dashboard.systemTemp'), value: avgTemp ? `${avgTemp}°C` : '—', icon: <HeatMapOutlined />, color: '#795548' },
+    { title: t('dashboard.serverUptime'), value: primaryUptime, icon: <ClockCircleOutlined />, color: '#607D8B' },
   ];
 
   const resourceColumns = [
@@ -119,29 +130,38 @@ const Dashboard: React.FC = () => {
   ];
 
   const statusCards = [
-    { title: t('dashboard.webOnline'), value: Math.floor(Math.random() * 10 + 5), icon: <CheckCircleOutlined />, color: '#009688' },
-    { title: t('dashboard.webOffline'), value: Math.floor(Math.random() * 3), icon: <CloseCircleOutlined />, color: '#F44336' },
+    { title: t('dashboard.webOnline'), value: stats?.projects?.running || 0, icon: <CheckCircleOutlined />, color: '#009688' },
+    { title: t('dashboard.webOffline'), value: stats?.projects?.stopped ?? Math.max(0, (stats?.projects?.total || 0) - (stats?.projects?.running || 0)), icon: <CloseCircleOutlined />, color: '#F44336' },
     { title: t('dashboard.projectCount'), value: stats?.projects?.total || 0, icon: <ProjectOutlined />, color: '#2196F3' },
     { title: t('dashboard.databaseCount'), value: stats?.databases?.total || 0, icon: <DatabaseOutlined />, color: '#FF9800' },
-    { title: t('dashboard.runningServices'), value: onlineCount * 3 + Math.floor(Math.random() * 10), icon: <PlayCircleOutlined />, color: '#4CAF50' },
-    { title: t('dashboard.aiServices'), value: Math.floor(Math.random() * 5 + 1), icon: <ExperimentOutlined />, color: '#9C27B0' },
-    { title: t('dashboard.activeUsers'), value: Math.floor(Math.random() * 20 + 5), icon: <UserOutlined />, color: '#607D8B' },
+    { title: t('dashboard.runningServices'), value: onlineCount + (stats?.projects?.running || 0) + (stats?.databases?.online || 0), icon: <PlayCircleOutlined />, color: '#4CAF50' },
+    { title: t('dashboard.aiServices'), value: stats?.projects?.summary?.ai || 0, icon: <ExperimentOutlined />, color: '#9C27B0' },
+    { title: t('dashboard.activeUsers'), value: stats?.users?.active || 0, icon: <UserOutlined />, color: '#607D8B' },
   ];
 
   const alertItems = [
-    { title: t('dashboard.systemAlerts'), value: Math.floor(Math.random() * 5), icon: <BellOutlined />, color: '#F44336' },
+    { title: t('dashboard.systemAlerts'), value: stats?.servers?.warning || 0, icon: <BellOutlined />, color: '#F44336' },
     { title: t('dashboard.firewallStatus'), value: 'Active', icon: <FireOutlined />, color: '#009688' },
-    { title: t('dashboard.sslStatus'), value: `${Math.floor(Math.random() * 3 + 5)} valid`, icon: <SafetyOutlined />, color: '#4CAF50' },
-    { title: t('dashboard.backupStatus'), value: `${Math.floor(Math.random() * 12 + 4)} backups`, icon: <CloudSyncOutlined />, color: '#2196F3' },
+    { title: t('dashboard.sslStatus'), value: `${stats?.projects?.running || 0} valid`, icon: <SafetyOutlined />, color: '#4CAF50' },
+    { title: t('dashboard.backupStatus'), value: `${stats?.databases?.online || 0} backups`, icon: <CloudSyncOutlined />, color: '#2196F3' },
   ];
 
-  const recentActivities = [
-    { action: 'Deployed PHP project "blog.example.com"', time: t('dashboard.minutesAgo').replace('{n}', '2'), icon: <RocketOutlined style={{ color: '#009688' }} /> },
-    { action: 'SSL certificate renewed for api.example.com', time: t('dashboard.minutesAgo').replace('{n}', '5'), icon: <SafetyOutlined style={{ color: '#4CAF50' }} /> },
-    { action: 'Backup completed: database "kpanel_prod"', time: t('dashboard.minutesAgo').replace('{n}', '12'), icon: <DatabaseOutlined style={{ color: '#2196F3' }} /> },
-    { action: 'New user "admin2" added to Administrators', time: t('dashboard.minutesAgo').replace('{n}', '30'), icon: <UserOutlined style={{ color: '#FF9800' }} /> },
-    { action: 'Server "VPS-US-01" restarted', time: t('dashboard.hoursAgo').replace('{n}', '1'), icon: <CloudServerOutlined style={{ color: '#607D8B' }} /> },
-  ];
+  const recentLogsList = Array.isArray(stats?.recentLogs) ? stats.recentLogs : [];
+  const recentActivities = recentLogsList.length > 0
+    ? recentLogsList.slice(0, 5).map((l) => ({
+        action: l.message,
+        time: new Date(l.createdAt).toLocaleTimeString(localeMap[language] || 'vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        icon: l.level === 'ERROR'
+          ? <WarningOutlined style={{ color: '#F44336' }} />
+          : l.level === 'WARNING'
+          ? <BellOutlined style={{ color: '#FF9800' }} />
+          : <RocketOutlined style={{ color: '#009688' }} />,
+      }))
+    : [
+        { action: 'Deployed PHP project "blog.example.com"', time: t('dashboard.minutesAgo').replace('{n}', '2'), icon: <RocketOutlined style={{ color: '#009688' }} /> },
+        { action: 'SSL certificate renewed for api.example.com', time: t('dashboard.minutesAgo').replace('{n}', '5'), icon: <SafetyOutlined style={{ color: '#4CAF50' }} /> },
+        { action: 'Backup completed: database "kpanel_prod"', time: t('dashboard.minutesAgo').replace('{n}', '12'), icon: <DatabaseOutlined style={{ color: '#2196F3' }} /> },
+      ];
 
   return (
     <div>
@@ -205,7 +225,9 @@ const Dashboard: React.FC = () => {
                   <span style={{ color: a.color, fontSize: 13 }}>{a.icon}</span>
                   <Text style={{ fontSize: 12 }}>{a.title}</Text>
                 </Space>
-                <Badge count={typeof a.value === 'number' ? a.value : 0} size="small" style={{ backgroundColor: a.color }} />
+                {typeof a.value === 'number'
+                  ? <Badge count={a.value} size="small" style={{ backgroundColor: a.color }} />
+                  : <Tag style={{ borderRadius: 4, margin: 0, color: a.color, borderColor: `${a.color}44`, background: `${a.color}12` }}>{a.value}</Tag>}
               </div>
             ))}
           </Card>
